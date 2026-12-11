@@ -120,8 +120,8 @@ interface to the wire.
   discovery that raises an Objective-C exception (`catch (const std::exception&)`
   does not catch it: a start with a catch-all fails, a caller with none is
   ended) lists no cameras and logs one line. The
-  iOS 27.1 outer and inner ultra wide device types (the foldable iPhone's) are
-  read only behind an availability check, and a device on 27.0 lists none. The
+  iOS 27.1 outer and inner ultra wide device types (the foldable iPhone's)
+  require SDK declarations and a runtime availability check. The
   order is stable, and every index in the interface is an index into it. A
   front camera publishes no flash: its flash is the screen's, which the guest's
   camera unit does not model. On iOS a camera's `sensorOrientation` is the
