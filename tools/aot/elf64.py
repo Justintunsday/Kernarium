@@ -47,19 +47,25 @@ class Function:
 class Elf:
     def __init__(self, data: bytes) -> None:
         self.data = data
-        if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        if len(data) < 64 or data[:7] != b"\x7fELF\x02\x01\x01":
             raise ElfError("not a little-endian ELF64 file")
-        (self.e_type, self.e_machine, _, _, self.phoff, self.shoff, _,
-         _, self.phentsize, self.phnum, self.shentsize, self.shnum,
+        (self.e_type, self.e_machine, version, _, self.phoff, self.shoff, _,
+         ehsize, self.phentsize, self.phnum, self.shentsize, self.shnum,
          self.shstrndx) = struct.unpack_from("<HHIQQQIHHHHHH", data, 16)
         if self.e_machine != 183:
             raise ElfError("not an AArch64 ELF file")
+        if version != 1 or ehsize != 64 or (self.phnum and (
+                self.phentsize != 56 or self.phoff < ehsize or
+                self.phoff + self.phnum * self.phentsize > len(data))):
+            raise ElfError("invalid ELF64 or program header")
         self.segments = []
         for index in range(self.phnum):
             p_type, p_flags, p_offset, p_vaddr, _, p_filesz, p_memsz, _ = (
                 struct.unpack_from("<IIQQQQQQ", data,
                                    self.phoff + index * self.phentsize))
             if p_type == PT_LOAD:
+                if p_filesz > p_memsz or p_offset + p_filesz > len(data):
+                    raise ElfError("PT_LOAD exceeds the ELF file or mapping")
                 self.segments.append(Segment(p_vaddr, p_offset, p_filesz,
                                              p_memsz, p_flags))
         self.sections = self._read_sections()

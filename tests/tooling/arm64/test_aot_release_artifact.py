@@ -11,6 +11,8 @@ a real image is covered by the AOT differential and guest rows.
 __import__("sys").dont_write_bytecode = True
 
 import contextlib
+import gzip
+import hashlib
 import io
 import json
 import os
@@ -20,6 +22,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[3] / "tools" / "aot"))
@@ -27,6 +30,8 @@ sys.path.insert(0, str(HERE.parents[3] / "tools" / "aot"))
 sys.path.insert(0, str(HERE.parents[1] / "support"))
 
 import asm as A  # noqa: E402
+import elf64  # noqa: E402
+import fixture  # noqa: E402
 import release_artifact as R  # noqa: E402
 from aot_blob import (  # noqa: E402
     ENTER_AT, HASH_AT, HASH_SLOTS, HASHES_AT, RECORD_FIELDS_AT, RECORDS_AT,
@@ -403,6 +408,77 @@ class ArtifactTests(unittest.TestCase):
 
     def test_verifies_against_its_release_and_tree(self) -> None:
         self.assertEqual(self.check(release=self.release)["schema"], 1)
+
+    def test_build_adds_readonly_app_units_to_the_artifact(self) -> None:
+        tools = self.tree / "tools/aot"
+        repo = R.repository_root()
+        for name in R.GENERATOR_INPUTS:
+            shutil.copyfile(repo / name, self.tree / name)
+        (tools / "libraries.txt").write_text("")
+        library = "/system/app/Example/lib/arm64/libexample.so"
+        odex = "/product/priv-app/Example/oat/arm64/Example.odex"
+        images = {"system": (library, fixture.build()),
+                  "product": (odex, fixture.build_oat())}
+        extracted = []
+        real_run = R._run
+
+        def run(command):
+            if pathlib.Path(command[2]).name != "extract_image.py":
+                real_run(command)
+                return
+            root = pathlib.Path(command[command.index("--out") + 1]) / "root"
+            partition = (command[command.index("--partition") + 1]
+                         if "--partition" in command else "system")
+            extracted.append(partition)
+            guest, elf = images[partition]
+            relative = (guest[1:] if partition == "system" else
+                        guest.removeprefix("/product/"))
+            host = root / relative
+            host.parent.mkdir(parents=True)
+            host.write_bytes(elf)
+            etc = root / ("system/etc" if partition == "system" else "etc")
+            etc.mkdir(parents=True)
+            with gzip.open(etc / "NOTICE.xml.gz", "wt") as notice:
+                notice.write('<file-content contentId="test"><![CDATA[Notice]]>'
+                             '</file-content><file-name contentId="test" '
+                             f'lib="Example">{guest}</file-name>')
+
+        out = self.scratch / "built"
+        with mock.patch.object(R, "_run", side_effect=run):
+            R.build(self.release, pathlib.Path("fsck.erofs"), out,
+                    repo=self.tree, jobs=2, readonly_app_units=(library, odex))
+        self.assertEqual(extracted, ["system", "product"])
+        R.verify(out, repo=self.tree, release=self.release)
+        manifest = R.load_json(out / "manifest.json")
+        self.assertEqual(manifest["readonly_app_units"], [library, odex])
+        self.assertEqual([unit["path"] for unit in manifest["libraries"]],
+                         [library, odex])
+        notices = R.load_json(out / "licences.json")["libraries"]
+        blob = (out / "blob.bin").read_bytes()
+        self.assertEqual(blob[:8], R.BLOB_MAGIC)
+        _, _, _, count, records, *_ = R.BLOB_HEADER.unpack_from(blob)
+        self.assertEqual(count, 2)
+        for index, (path, data) in enumerate(images.values()):
+            record = records + index * R.BLOB_LIBRARY_RECORD
+            self.assertEqual(blob[record:record + 96].rstrip(b"\0").decode(),
+                             path)
+            sha = hashlib.sha256(data)
+            self.assertEqual(blob[record + 96:record + 128], sha.digest())
+            self.assertEqual(manifest["libraries"][index]["elf_sha256"],
+                             sha.hexdigest())
+            self.assertEqual(notices[index], {"path": path, "labels": ["Example"],
+                             "notices": [{"id": "test", "text": "Notice"}]})
+            segment = elf64.Elf(data).executable_segment()
+            start = segment.offset - segment.vaddr % R.BLOB_PAGE
+            fields = R.BLOB_LIBRARY_FIELDS.unpack_from(
+                blob, record + R.BLOB_LIBRARY_FIELDS_AT)
+            for page in range(fields[5]):
+                offset = start + page * R.BLOB_PAGE
+                source = data[offset:offset + R.BLOB_PAGE].ljust(R.BLOB_PAGE,
+                                                                 b"\0")
+                at = fields[-1] + page * R.BLOB_PAGE_HASH_BYTES
+                self.assertEqual(blob[at:at + R.BLOB_PAGE_HASH_BYTES],
+                                 hashlib.sha256(source).digest())
 
     def test_other_release_is_refused(self) -> None:
         other = make_release(self.scratch / "other", system_sha="cd" * 32)

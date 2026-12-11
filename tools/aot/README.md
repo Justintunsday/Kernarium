@@ -66,6 +66,13 @@ so it serves every identical copy that another APEX or partition ships; the
 build refuses a path listed twice, and two paths whose files are the same
 bytes.
 
+`release_artifact.py build` and `rewrite.py` accept repeatable
+`--readonly-app-unit` paths to standalone arm64 `.so`, `.odex` or `.oat`
+files in a read-only partition's `app` or `priv-app` tree. Each path names
+the file itself, and the image's NOTICE must cover each unit the blob
+carries. The manifest records the explicit selection. The generated units
+use the same page SHA-256 checks as the listed libraries.
+
 Tools: building an artifact, or a generating build (`UML_AOT_IMAGE`), needs a
 Python 3 and an `fsck.erofs` that decodes Zstandard (`UML_AOT_FSCK_EROFS`,
 `--fsck-erofs`), as the Android build produces; wrapping one needs neither. The

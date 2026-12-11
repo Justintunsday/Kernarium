@@ -748,6 +748,51 @@ class LibraryPatternTests(unittest.TestCase):
         self.assertIn("not a regular file of the image", str(raised.exception))
 
 
+class ReadonlyAppUnitTests(unittest.TestCase):
+    def test_requires_a_regular_file_in_a_readonly_app_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            guest = "/system/app/Example/oat/arm64/Example.oat"
+            host = root / guest.lstrip("/")
+            host.parent.mkdir(parents=True)
+            host.write_bytes(fixture.build_oat())
+            self.assertEqual(rewrite.readonly_app_unit(root, {}, guest), host)
+            for invalid in (guest[1:], guest.replace(".oat", "*.oat"),
+                            guest.replace("/oat/", "/../oat/"),
+                            guest.replace("/oat/", "/oat\\..\\/"),
+                            guest.replace("/system/", "/data/"),
+                            guest.replace("/system/", "/product/"),
+                            guest.replace("Example.oat", "Other.oat")):
+                with self.subTest(invalid=invalid), self.assertRaises(SystemExit):
+                    rewrite.readonly_app_unit(root, {}, invalid)
+            alias = host.with_name("Alias.oat")
+            alias.symlink_to(host)
+            with self.assertRaises(SystemExit):
+                rewrite.readonly_app_unit(
+                    root, {}, guest.replace("Example.oat", "Alias.oat"))
+
+    def test_rejects_duplicate_and_invalid_elf_units(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            guest = "/system/app/Example/lib/arm64/libexample.so"
+            host = root / guest.lstrip("/")
+            host.parent.mkdir(parents=True)
+            elf = fixture.build()
+            host.write_bytes(elf)
+            args = ["--root", scratch, "--out", str(root / "out"),
+                    "--release-id", "test", "--release-manifest-sha256", "00" * 32,
+                    "--system-partition-sha256", "11" * 32,
+                    "--readonly-app-unit", guest]
+            with mock.patch("sys.stderr"):
+                for option in ("--library", "--readonly-app-unit"):
+                    with self.subTest(option=option), self.assertRaises(SystemExit):
+                        rewrite.main([*args, option, guest])
+                for invalid in (b"\x7fELF", elf[:18] + b"\x3e\0" + elf[20:],
+                                elf[:52] + b"\0\0" + elf[54:]):
+                    host.write_bytes(invalid)
+                    self.assertEqual(rewrite.main(args), 1)
+
+
 class ImageLinkTests(unittest.TestCase):
     """Every component of a library path is resolved by the guest image's
     rules before the host is asked anything: a link, whether it is the last

@@ -2705,6 +2705,8 @@ def resolve_in_image(root: pathlib.Path, mounts: dict[str, pathlib.Path],
     result has no link in it. A link is read from the unpacked image only, so
     one that points outside the image names a path inside it that is not
     there. None when the chain of links never ends (LINK_LIMIT)."""
+    if os.name == "nt" and any(char in path for char in "\\:"):
+        return None
     pending = [part for part in path.split("/") if part][::-1]
     done: list[str] = []
     followed = 0
@@ -2724,6 +2726,10 @@ def resolve_in_image(root: pathlib.Path, mounts: dict[str, pathlib.Path],
             if followed > LINK_LIMIT:
                 return None
             link = os.readlink(host)
+            if os.name == "nt":
+                link = link.replace("\\", "/")
+                if ":" in link:
+                    return None
             if link.startswith("/"):
                 done = []
             pending.extend([name for name in link.split("/") if name][::-1])
@@ -2741,6 +2747,29 @@ def follow_in_image(root: pathlib.Path, mounts: dict[str, pathlib.Path],
             resolve_library(root, mounts, resolved).is_file():
         return resolved
     return None
+
+
+APP_UNIT_PATH = re.compile(
+    r"/(system|system_ext|product|vendor|odm)/(app|priv-app)/"
+    r"[^/]+/(?:[^/]+/)*[^/]+\.(so|odex|oat)")
+
+
+def readonly_app_unit(root: pathlib.Path, mounts: dict[str, pathlib.Path],
+                      path: str) -> pathlib.Path:
+    """Select a standalone ELF at its own path in a read-only app tree."""
+    match = APP_UNIT_PATH.fullmatch(path)
+    if (not match or len(path.encode()) > 95 or
+            any(part in (".", "..") for part in path.split("/")) or
+            any(not 32 <= ord(char) < 127 or char in "\\:*?[]" for char in path)):
+        raise SystemExit(f"rewrite.py: {path!r}: invalid read-only app unit path")
+    partition = "/" + match[1]
+    tree = root if partition == "/system" else mounts.get(partition)
+    host = resolve_library(root, mounts, path)
+    if (tree is None or follow_in_image(root, mounts, path) != path or
+            not host.resolve().is_relative_to(tree.resolve())):
+        raise SystemExit(f"rewrite.py: {path}: expected a regular file at its "
+                         "own path in the unpacked partition")
+    return host
 
 
 def expand_libraries(root: pathlib.Path, mounts: dict[str, pathlib.Path],
@@ -2803,12 +2832,22 @@ def build_unit(job: tuple) -> dict:
     index, name, file_path, count_retired = job[:4]
     count_runs = len(job) > 4 and job[4]
     count_tags = len(job) > 5 and job[5]
+    app_unit = len(job) > 6 and job[6]
     decoder = a64decode.Decoder(a64decode.DEFAULT_TABLE)
     layout = read_layout(LAYOUT_HEADER)
     data = pathlib.Path(file_path).read_bytes()
-    elf = elf64.Elf(data)
-    library = Library(index, name, elf, decoder, layout, count_retired,
-                      count_runs, count_tags)
+    try:
+        elf = elf64.Elf(data)
+        if app_unit and elf.e_type not in (2, 3):  # ET_EXEC, ET_DYN
+            raise elf64.ElfError("expected a standalone executable or DSO")
+        library = Library(index, name, elf, decoder, layout, count_retired,
+                          count_runs, count_tags)
+        if app_unit and not library.functions:
+            raise elf64.ElfError("no executable function ranges")
+    except (elf64.ElfError, IndexError, ValueError, struct.error) as error:
+        if not app_unit:
+            raise
+        raise elf64.ElfError(f"{name}: {error}") from error
     segment = library.segment
     digests = []
     pages = []
@@ -3007,11 +3046,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="another unpacked tree (a partition or an "
                         "APEX payload) that holds the files under GUESTPATH; "
                         "repeatable")
-    parser.add_argument("--library", action="append", required=True,
+    parser.add_argument("--library", action="append", default=[],
                         help="a library's guest path, e.g. "
                         "/system/lib64/libz.so, or a pattern in its last "
                         "component, e.g. /system/framework/arm64/boot*.oat "
                         "(a match with no executable code is skipped); "
+                        "repeatable")
+    parser.add_argument("--readonly-app-unit", action="append", default=[],
+                        metavar="GUEST_PATH",
+                        help="a standalone ELF in a read-only app directory; "
                         "repeatable")
     parser.add_argument("--generated", action="append", default=[],
                         metavar="GUESTPATH=FILE",
@@ -3042,6 +3085,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=0,
                         help="worker processes (default: about half the CPUs)")
     arguments = parser.parse_args(argv)
+    if not (arguments.library or arguments.readonly_app_unit):
+        parser.error("specify --library or --readonly-app-unit")
     mounts: dict[str, pathlib.Path] = {}
     for item in arguments.mount:
         guest, _, directory = item.partition("=")
@@ -3060,16 +3105,31 @@ def main(argv: list[str] | None = None) -> int:
     jobs = [(index, path, str(resolve_library(arguments.root, mounts, path)),
              count, runs, tags)
             for index, path in enumerate(arguments.library)]
+    seen = set(arguments.library)
+    for path in arguments.readonly_app_unit:
+        if path in seen:
+            parser.error(f"{path} is listed twice")
+        host = readonly_app_unit(arguments.root, mounts, path)
+        jobs.append((len(jobs), path, str(host), count, runs, tags, True))
+        arguments.library.append(path)
+        seen.add(path)
     for item in arguments.generated:
         guest, _, host = item.partition("=")
+        if guest in seen:
+            parser.error(f"{guest} is listed twice")
+        seen.add(guest)
         jobs.append((len(jobs), guest, host, count, runs, tags))
     workers = arguments.jobs or max(1, (os.cpu_count() or 2) // 2)
     order = sorted(jobs, key=lambda job: -pathlib.Path(job[2]).stat().st_size)
-    if workers == 1 or len(jobs) == 1:
-        units = [build_unit(job) for job in order]
-    else:
-        with multiprocessing.Pool(min(workers, len(jobs))) as pool:
-            units = list(pool.imap_unordered(build_unit, order))
+    try:
+        if workers == 1 or len(jobs) == 1:
+            units = [build_unit(job) for job in order]
+        else:
+            with multiprocessing.Pool(min(workers, len(jobs))) as pool:
+                units = list(pool.imap_unordered(build_unit, order))
+    except elf64.ElfError as error:
+        print(f"rewrite.py: {error}", file=sys.stderr)
+        return 1
     layout = read_layout(LAYOUT_HEADER)
     # A library whose entry table cannot be formed is not in the blob: the
     # engine runs it, as it runs any library the blob does not hold.
@@ -3086,6 +3146,8 @@ def main(argv: list[str] | None = None) -> int:
         manifest_sha256=arguments.release_manifest_sha256,
         system_sha256=arguments.system_partition_sha256)
     manifest["skipped"] = skipped
+    if arguments.readonly_app_unit:
+        manifest["readonly_app_units"] = arguments.readonly_app_unit
     arguments.out.mkdir(parents=True, exist_ok=True)
     # The notice of each library as the image states it: generated output
     # beside the framework, never tracked.

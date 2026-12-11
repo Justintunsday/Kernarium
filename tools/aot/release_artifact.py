@@ -663,7 +663,8 @@ def write_description(staging: Path, identity: dict, libraries: list[str],
 
 
 def build(release: Path, fsck_erofs: Path, out: Path, *,
-          repo: Path | None = None, jobs: int = 0) -> dict:
+          repo: Path | None = None, jobs: int = 0,
+          readonly_app_units: tuple[str, ...] = ()) -> dict:
     """Build the artifact of an installed release into `out` (which must not
     exist)."""
     repo = repo or repository_root()
@@ -681,7 +682,7 @@ def build(release: Path, fsck_erofs: Path, out: Path, *,
         image = work / "image"
         _run([*extract, "--out", str(image)])
         mounts: list[str] = []
-        for kind, name in trees_for(libraries):
+        for kind, name in trees_for([*libraries, *readonly_app_units]):
             directory = work / f"{kind}-{name}"
             if kind == "apex":
                 _run([*extract, "--apex", name, "--system-root",
@@ -702,6 +703,8 @@ def build(release: Path, fsck_erofs: Path, out: Path, *,
                    "--out", str(rewritten)]
         for path in (*libraries, *boot):
             command += ["--library", path]
+        for path in readonly_app_units:
+            command += ["--readonly-app-unit", path]
         if jobs:
             command += ["--jobs", str(jobs)]
         _run(command)
@@ -755,6 +758,10 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument("--fsck-erofs", type=Path, required=True)
     build_parser.add_argument("--out", type=Path, required=True)
     build_parser.add_argument("--jobs", type=int, default=0)
+    build_parser.add_argument("--readonly-app-unit", action="append", default=[],
+                              metavar="GUEST_PATH",
+                              help="a standalone ELF in a read-only app "
+                              "directory; repeatable")
     verify_parser = commands.add_parser("verify")
     verify_parser.add_argument("--artifact", type=Path, required=True)
     verify_parser.add_argument("--release", type=Path)
@@ -775,7 +782,9 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command == "build":
             description = build(arguments.release.resolve(),
                                 arguments.fsck_erofs.resolve(),
-                                arguments.out.resolve(), jobs=arguments.jobs)
+                                arguments.out.resolve(), jobs=arguments.jobs,
+                                readonly_app_units=tuple(
+                                    arguments.readonly_app_unit))
             print(f"built the AOT artifact of "
                   f"{description['release']['release_id']}: "
                   f"{description['blob']['bytes']} bytes, sha256 "
