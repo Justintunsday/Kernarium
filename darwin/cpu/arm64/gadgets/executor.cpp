@@ -2228,6 +2228,11 @@ private:
 	 * whole. */
 	struct SlabDelete final {
 		::uml::memory::DomainHeap *heap{};
+		constexpr SlabDelete() noexcept = default;
+		constexpr explicit SlabDelete(
+			::uml::memory::DomainHeap *owner) noexcept
+			: heap{owner}
+		{}
 		void operator()(Slab *slab) const noexcept
 		{
 			slab->~Slab();

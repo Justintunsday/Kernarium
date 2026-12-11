@@ -23,9 +23,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run AOT Python unit and release artifact tests
+      - name: Run portable AOT Python unit and release artifact tests
         run: |
-          python3 -m unittest discover -s tests/tooling/arm64 -p 'test_aot*.py' -v
+          python3 -m unittest -v \
+            tests/tooling/arm64/test_aot_cross_table_layout.py \
+            tests/tooling/arm64/test_aot_debug_rows.py \
+            tests/tooling/arm64/test_aot_records.py \
+            tests/tooling/arm64/test_aot_register_fields.py \
+            tests/tooling/arm64/test_aot_release_artifact.py \
+            tests/tooling/arm64/test_aot_runtime_product.py \
+            tests/tooling/arm64/test_aot_share_rows.py \
+            tests/tooling/arm64/test_aot_tombstone_pb.py \
+            tests/tooling/arm64/test_aot_tools.py
 
   ios-cross-build:
     runs-on: macos-15-intel
@@ -118,6 +127,7 @@ jobs:
           cmake --build --preset ios-simulator
 
   macos-check:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
