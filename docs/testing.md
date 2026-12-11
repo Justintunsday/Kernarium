@@ -90,9 +90,9 @@ cmake --workflow --preset check-unit-census # after a gadget cache or census cha
 ```
 
 The experiment-branch Actions workflow runs `check-unit` on Apple Silicon
-macOS 15. It configures the host-only test tree for Sequoia, builds the matching
-private dependency prefix and wraps a synthetic AOT artifact for its runtime
-unit tests. It also builds the `ios-device` preset.
+macOS 15. It builds the host-only test tree, private dependency prefix and
+Swift package tests for Sequoia. The runtime unit tests use a synthetic AOT
+artifact. The workflow also builds the `ios-device` preset.
 
 The full sanitizer suites are separate (`macos-unit-asan-ubsan` with
 `unit-asan-ubsan`, `macos-unit-tsan` with `unit-tsan`). Every sanitizer preset

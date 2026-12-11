@@ -1,7 +1,11 @@
 // swift-tools-version: 6.0
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Foundation
 import PackageDescription
+
+let macOSFloor = ProcessInfo.processInfo.environment["UML_MACOS_UNIT_ON_SEQUOIA"] == "1"
+    ? "15.0" : "27.0"
 
 // What Kernarium and Andarium decide the same way about a guest they host,
 // with no UIKit, SwiftUI or runtime dependency: `swift test` runs it on macOS,
@@ -10,7 +14,7 @@ import PackageDescription
 let package = Package(
     name: "GuestHostCore",
     defaultLocalization: "en",
-    platforms: [.macOS("27.0"), .iOS("26.0")],
+    platforms: [.macOS(macOSFloor), .iOS("26.0")],
     products: [
         .library(name: "GuestHostCore", targets: ["GuestHostCore"]),
     ],

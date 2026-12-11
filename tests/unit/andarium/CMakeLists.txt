@@ -9,6 +9,10 @@ uml_add_unit_test(NAME andarium-core
         --scratch-path ${CMAKE_BINARY_DIR}/andarium-core-swiftpm
     LABELS andarium
     TIMEOUT 1200)
+if(UML_MACOS_UNIT_ON_SEQUOIA)
+    set_property(TEST andarium-core APPEND PROPERTY ENVIRONMENT
+        "UML_MACOS_UNIT_ON_SEQUOIA=1")
+endif()
 
 # The guest's motion sub-HAL (android/lineage-24/overlay/sensors): the wire
 # format, its device-orientation part against the golden frames that

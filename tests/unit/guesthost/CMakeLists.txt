@@ -9,3 +9,7 @@ uml_add_unit_test(NAME guest-host-core
         --scratch-path ${CMAKE_BINARY_DIR}/guest-host-core-swiftpm
     LABELS guesthost
     TIMEOUT 600)
+if(UML_MACOS_UNIT_ON_SEQUOIA)
+    set_property(TEST guest-host-core APPEND PROPERTY ENVIRONMENT
+        "UML_MACOS_UNIT_ON_SEQUOIA=1")
+endif()

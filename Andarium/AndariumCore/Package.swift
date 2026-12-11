@@ -1,7 +1,11 @@
 // swift-tools-version: 6.0
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Foundation
 import PackageDescription
+
+let macOSFloor = ProcessInfo.processInfo.environment["UML_MACOS_UNIT_ON_SEQUOIA"] == "1"
+    ? "15.0" : "27.0"
 
 // The Andarium application's model and policy, with no UIKit, SwiftUI or
 // runtime dependency: `swift test` runs it on macOS, and the application and
@@ -10,7 +14,7 @@ import PackageDescription
 let package = Package(
     name: "AndariumCore",
     defaultLocalization: "en",
-    platforms: [.macOS("27.0"), .iOS("26.0")],
+    platforms: [.macOS(macOSFloor), .iOS("26.0")],
     products: [
         .library(name: "AndariumCore", targets: ["AndariumCore"]),
         // For the application's hosted tests only: neither application links it.
