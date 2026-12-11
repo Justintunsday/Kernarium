@@ -1067,30 +1067,36 @@ class MemoryProbeShapeTests(unittest.TestCase):
         return (census["mem.probe"] // 4, census["mem.access"] // 4,
                 library.refill_used)
 
+    def test_the_index_folds_in_a_32_bit_register(self) -> None:
+        asm = A.Assembler()
+        rewrite.emit_tlb_index(asm, rewrite.read_layout(rewrite.LAYOUT_HEADER),
+                               9, 7)
+        self.assertEqual(tuple(asm._w), (0x4a4738e9, 0xd34c6529))
+
     def test_a_stack_scalar_inside_the_granule(self) -> None:
         for word, kind, total in (
                 (0xf94007e0, "LOAD", 8),     # ldr x0,[sp,#8]
                 (0x3dc007e0, "LOAD", 16),    # ldr q0,[sp,#16]
                 (0xf90007e0, "STORE", 8)):   # str x0,[sp,#8]
             self.assertEqual(self.shape(word),
-                             (5, 1, {(kind, total, 0, True)}), hex(word))
+                             (6, 1, {(kind, total, 0, True)}), hex(word))
 
     def test_other_scalars_index_by_the_last_byte(self) -> None:
         for word, probe, kind, total in (
-                (0xf840c3e0, 6, "LOAD", 8),     # ldur x0,[sp,#12]: no granule
-                (0x3cc083e0, 6, "LOAD", 16),    # ldur q0,[sp,#8]
-                (0xf800c3e0, 6, "STORE", 8),    # stur x0,[sp,#12]
-                (0xf9400420, 7, "LOAD", 8)):    # ldr x0,[x1,#8]: strips the tag
+                (0xf840c3e0, 7, "LOAD", 8),     # ldur x0,[sp,#12]: no granule
+                (0x3cc083e0, 7, "LOAD", 16),    # ldur q0,[sp,#8]
+                (0xf800c3e0, 7, "STORE", 8),    # stur x0,[sp,#12]
+                (0xf9400420, 8, "LOAD", 8)):    # ldr x0,[x1,#8]: strips the tag
             self.assertEqual(self.shape(word),
                              (probe, 1, {(kind, total, 0, True)}), hex(word))
 
     def test_a_byte_and_a_pair_keep_their_forms(self) -> None:
         for word, probe, kind, total, first in (
-                (0x394007e0, 5, "LOAD", 1, False),    # ldrb w0,[sp,#1]
-                (0xa94107e0, 6, "LOAD", 16, True),    # ldp x0,x1,[sp,#16]
-                (0xa94087e0, 7, "LOAD", 16, False),   # ldp x0,x1,[sp,#8]
-                (0xa90087e0, 7, "STORE", 16, False),  # stp x0,x1,[sp,#8]
-                (0xa9410440, 8, "LOAD", 16, False)):  # ldp x0,x1,[x2,#16]
+                (0x394007e0, 6, "LOAD", 1, False),    # ldrb w0,[sp,#1]
+                (0xa94107e0, 7, "LOAD", 16, True),    # ldp x0,x1,[sp,#16]
+                (0xa94087e0, 8, "LOAD", 16, False),   # ldp x0,x1,[sp,#8]
+                (0xa90087e0, 8, "STORE", 16, False),  # stp x0,x1,[sp,#8]
+                (0xa9410440, 9, "LOAD", 16, False)):  # ldp x0,x1,[x2,#16]
             self.assertEqual(self.shape(word),
                              (probe, 1, {(kind, total, 0, first)}), hex(word))
 
@@ -1321,7 +1327,7 @@ class EntryTableTests(unittest.TestCase):
         self.assertEqual(census["table"], unit["table_region"])
         blob, manifest = rewrite.build_blob(
             [unit], self.layout, "entry-table-row", False, **RELEASE)
-        self.assertEqual(blob[:8], b"UMLAOT19")
+        self.assertEqual(blob[:8], b"UMLAOT20")
         self.assertEqual(struct.unpack_from("<I", blob, 8)[0],
                          rewrite.BLOB_VERSION)
         self.assertEqual(struct.unpack_from("<I", blob, 36)[0], 0)
@@ -2196,10 +2202,10 @@ class CensusTests(unittest.TestCase):
 
     def test_a_load_and_a_store_are_a_probe_an_access_and_a_stub(self) -> None:
         census, _ = self.census()
-        # A probe of a wide scalar is seven words: the untag, the last byte,
-        # the index, the entry address, the entry load, the compare with the
-        # first byte's page and the branch to its cold stub of two words.
-        self.assertEqual(census["mem.probe"], 2 * 7 * 4)
+        # A wide scalar probe includes the untag, the last byte, the index
+        # fold and extract, the entry address and load, the tag compare and
+        # the branch to the cold stub.
+        self.assertEqual(census["mem.probe"], 2 * 8 * 4)
         self.assertEqual(census["mem.access"], 2 * 4)
         self.assertEqual(census["stub.mm"], 2 * 2 * 4)
         self.assertEqual(census["insn"], 4)

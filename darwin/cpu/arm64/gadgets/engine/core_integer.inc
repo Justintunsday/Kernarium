@@ -4,7 +4,6 @@
  * precompiled routines and inline integer operands; NOTICE.md beside the
  * engine credits the design that inspired this arrangement.
  */
-#include "../../layout/assembly_offsets.h"
 #include "../../../gadget_host_frame.inc"
 
 /* Apple Silicon exposes the Armv8 CRC and cryptographic extensions. Keep the
@@ -101,8 +100,7 @@ CSYM(uml_arm64_gadget_\name):
 .macro translate access, page_offset, forward=0, fault=uml_arm64_gadget_memory_fault
 	/* Entries are keyed by guest page number (address >> page shift). */
 	lsr x8, x7, #UML_GADGET_GUEST_PAGE_SHIFT
-	ubfx x9, x7, #UML_GADGET_GUEST_PAGE_SHIFT, #UML_GADGET_TLB_INDEX_BITS
-	add x10, _swtlb, x9, lsl #UML_GADGET_TLB_SET_SHIFT
+	tlb_entry w7
 	/* Each access-specific tag is paired with its backing delta, so the
 	 * successful way needs one cache-line-local load pair and no later load. */
 	ldp x11, x12, [x10, #\page_offset]
@@ -167,8 +165,14 @@ Ltbi_strip_done\@:
 	.if \bytes > 1
 	add x8, \address, #(\bytes - 1)
 	.endif
-	ubfx x9, \address, #UML_GADGET_GUEST_PAGE_SHIFT, #UML_GADGET_TLB_INDEX_BITS
-	add x10, _swtlb, x9, lsl #UML_GADGET_TLB_SET_SHIFT
+	.ifc \address,x19
+	tlb_entry w19
+	.else
+	.ifnc \address,x7
+	.error "unexpected transfer address register"
+	.endif
+	tlb_entry w7
+	.endif
 	ldp x11, x12, [x10, #\page_offset]
 	.if \bytes > 1
 	lsr x8, x8, #UML_GADGET_GUEST_PAGE_SHIFT

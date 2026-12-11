@@ -119,8 +119,7 @@ struct Memory final {
 		if (holding[index] == Held::none)
 			continue;
 		const auto page = low + index * page_size;
-		auto &entry = tlb->entries[(page >> 12) &
-			(::uml::memory::tlb_entry_count - 1)];
+		auto &entry = tlb->entries[::uml::memory::tlb_index(page)];
 		const auto delta =
 			reinterpret_cast<std::uintptr_t>(memory.host(page)) - page;
 		entry.read_page = page >> 12;

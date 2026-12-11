@@ -246,8 +246,9 @@ void mapped_memory_runtime_boundaries()
 	 * then A again exercises replacement without confusing their host bases.
 	 */
 	constexpr std::uint64_t collision_page =
-		guest_page + ::uml::memory::tlb_entry_count *
-			DARWIN_UML_GUEST_PAGE_SIZE;
+		guest_page ^ 0x0400'1000ULL;
+	static_assert(::uml::memory::tlb_index(guest_page) ==
+		::uml::memory::tlb_index(collision_page));
 	constexpr std::uint64_t first_value = 0x1111'2222'3333'4444ULL;
 	constexpr std::uint64_t collision_value =
 		0xaaaa'bbbb'cccc'ddddULL;
@@ -292,8 +293,7 @@ void mapped_memory_runtime_boundaries()
 	require(write_translation != nullptr);
 	constexpr auto guest_page_number =
 		guest_page >> DARWIN_UML_GUEST_PAGE_SHIFT;
-	constexpr std::size_t collision_slot =
-		guest_page_number & (::uml::memory::tlb_entry_count - 1);
+	constexpr auto collision_slot = ::uml::memory::tlb_index(guest_page);
 	require(independent_tlb->entries[collision_slot].read_page ==
 		guest_page_number);
 	require(independent_tlb->entries[collision_slot].write_page ==

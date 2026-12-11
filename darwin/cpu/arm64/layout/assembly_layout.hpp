@@ -107,6 +107,9 @@ static_assert(UML_ARM64_CPU_CODE_SEQUENCE > UML_ARM64_CPU_A32_FP_STANDARD &&
 
 static_assert(sizeof(::uml::memory::TlbEntry) == 32);
 static_assert(alignof(::uml::memory::TlbEntry) == 32);
+static_assert(::uml::memory::tlb_index_bits == UML_GADGET_TLB_INDEX_BITS);
+static_assert(::uml::memory::tlb_index_fold_shift == UML_GADGET_TLB_INDEX_FOLD_SHIFT);
+static_assert(DARWIN_UML_GUEST_PAGE_SHIFT == UML_GADGET_GUEST_PAGE_SHIFT);
 static_assert(offsetof(::uml::memory::Tlb, entries) == UML_GADGET_TLB_ENTRIES);
 static_assert(offsetof(::uml::memory::TlbEntry, read_page) == UML_GADGET_TLB_ENTRY_READ_PAGE);
 static_assert(offsetof(::uml::memory::TlbEntry, read_data_minus_address) == UML_GADGET_TLB_ENTRY_READ_DATA_MINUS_ADDRESS);

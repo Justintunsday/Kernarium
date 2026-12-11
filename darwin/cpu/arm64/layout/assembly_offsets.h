@@ -100,9 +100,10 @@
 #define UML_GADGET_TLB_ENTRY_READ_DATA_MINUS_ADDRESS 8
 #define UML_GADGET_TLB_ENTRY_WRITE_PAGE 16
 #define UML_GADGET_TLB_ENTRY_WRITE_DATA_MINUS_ADDRESS 24
-/* The TLB (memory/tlb.hpp) is 16,384 one-way 32-byte entries indexed by the
- * guest page number. */
+/* The TLB (memory/tlb.hpp) extracts the index from a 32-bit shifted XOR
+ * of the guest address. */
 #define UML_GADGET_TLB_INDEX_BITS 14
+#define UML_GADGET_TLB_INDEX_FOLD_SHIFT 14
 #define UML_GADGET_GUEST_PAGE_SHIFT 12
 #define UML_GADGET_TLB_SET_SHIFT 5
 #define UML_GADGET_TLB_FAULT_ADDRESS 524304

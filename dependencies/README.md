@@ -97,6 +97,9 @@ builds and verifies at its platform's deployment target, 27.0 for macOS and
 change to another product's row does not invalidate it, while a change to one
 of its own rows requires a rebuild.
 
+The Sequoia host unit workflow uses a separate verified macOS 15.0 prefix
+from `build.sh --sequoia-unit`.
+
 Additional build-only archives use
 `dependencies/prepare.sh --archive-manifest PATH --cache CACHE` with a
 `name`, `url`, `sha256` manifest and install nothing; see

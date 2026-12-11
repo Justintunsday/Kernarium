@@ -46,6 +46,7 @@ Options:
   --prefix PATH       Private installation prefix
   --work-root PATH    Temporary build parent
   --jobs NUMBER       Parallel build jobs (default: 8)
+  --sequoia-unit     Build the macOS 15.0 host test prefix
   --check-manifest-only
                       Check manifest/build coverage without building
   -h, --help          Show this help
@@ -77,6 +78,10 @@ while [ "$#" -gt 0 ]; do
 		JOBS=$2
 		shift 2
 		;;
+	--sequoia-unit)
+		DEPLOYMENT_TARGET=15.0
+		shift
+		;;
 	--check-manifest-only)
 		CHECK_MANIFEST_ONLY=1
 		shift
@@ -88,6 +93,11 @@ while [ "$#" -gt 0 ]; do
 	*) fail "unknown option: $1" ;;
 	esac
 done
+
+if [ "$DEPLOYMENT_TARGET" = 15.0 ] &&
+   [ "$PREFIX" = "$ROOT_DIR/.build/dependencies/macos-arm64-27" ]; then
+	PREFIX="$ROOT_DIR/.build/dependencies/macos-arm64-15"
+fi
 
 verify_build_manifest()
 {

@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Apple Silicon checks
+
+on:
+  push:
+    branches:
+      - 'experiment/*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-check:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Set up host build tools
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          if ! cmake --version | awk 'NR == 1 {
+            split($3, v, "."); exit !(v[1] > 3 || (v[1] == 3 && v[2] >= 27))
+          }'; then
+            if brew list --versions cmake >/dev/null; then
+              brew upgrade cmake
+            else
+              brew install cmake
+            fi
+          fi
+          for formula in ninja make meson pkgconf autoconf automake gettext libtool gperf groff; do
+            brew list --versions "$formula" >/dev/null || brew install "$formula"
+          done
+          echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
+          git config --local user.name 'github-actions[bot]'
+          git config --local user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Build the verified host dependency prefix
+        run: |
+          dependencies/prepare.sh --product macos
+          dependencies/build.sh --sequoia-unit --jobs "$(sysctl -n hw.ncpu)"
+
+      - name: Configure host tests with a synthetic AOT artifact
+        run: |
+          python3 -B - <<'PY'
+          import gzip
+          import shutil
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path("tools/aot").resolve()))
+          import fixture
+          import release_artifact
+          import rewrite
+
+          work = Path(".build/aot-unit").resolve()
+          root, out = work / "image", work / "artifact"
+          rewritten = work / "rewritten"
+          guest = "/system/app/Fixture/lib/arm64/libfixture.so"
+          elf = root / guest.lstrip("/")
+          elf.parent.mkdir(parents=True)
+          elf.write_bytes(fixture.build())
+          notice = root / "system/etc/NOTICE.xml.gz"
+          notice.parent.mkdir(parents=True)
+          with gzip.open(notice, "wt") as stream:
+              stream.write('<file-content contentId="fixture"><![CDATA[GPL-2.0-or-later]]>'
+                           '</file-content><file-name contentId="fixture" '
+                           f'lib="Fixture">{guest}</file-name>')
+          identity = dict(release_id="ci-fixture", release_manifest_sha256="ab" * 32,
+                          system_partition_sha256="cd" * 32)
+          result = rewrite.main([
+              "--root", str(root), "--out", str(rewritten),
+              "--readonly-app-unit", guest,
+              "--release-id", identity["release_id"], "--release-manifest-sha256",
+              identity["release_manifest_sha256"], "--system-partition-sha256",
+              identity["system_partition_sha256"],
+          ])
+          if result:
+              raise SystemExit(result)
+          out.mkdir(exist_ok=True)
+          for name in ("blob.bin", "manifest.json", "licences.json"):
+              shutil.copyfile(rewritten / name, out / name)
+          repo = release_artifact.repository_root()
+          release_artifact.write_description(
+              out, identity, *release_artifact.library_list(repo), repo)
+          PY
+          cmake --preset macos-unit -DUML_MACOS_UNIT_ON_SEQUOIA=ON \
+            -DUML_DEPENDENCY_PREFIX="$PWD/.build/dependencies/macos-arm64-15" \
+            -DUML_AOT_ARTIFACT="$PWD/.build/aot-unit/artifact"
+
+      - name: Run unit and tooling tests
+        run: cmake --workflow --preset check-unit
+
+      - name: Build the iOS device runtime
+        if: ${{ !cancelled() }}
+        run: cmake --preset ios-device && cmake --build --preset ios-device

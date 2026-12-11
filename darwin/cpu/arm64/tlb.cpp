@@ -13,13 +13,6 @@ namespace {
 
 constexpr std::uint64_t page_size = DARWIN_UML_GUEST_PAGE_SIZE;
 
-[[nodiscard]] constexpr std::size_t index_for(
-	std::uint64_t address) noexcept
-{
-	const auto page = address >> DARWIN_UML_GUEST_PAGE_SHIFT;
-	return static_cast<std::size_t>(page & (tlb_entry_count - 1));
-}
-
 static_assert(sizeof(TlbEntry) == 32);
 static_assert(offsetof(TlbEntry, read_page) == 0);
 static_assert(offsetof(TlbEntry, read_data_minus_address) == 8);
@@ -93,7 +86,7 @@ void Tlb::invalidate(std::uint64_t address, std::uint64_t length)
 		(address % page_size + length + page_size - 1) / page_size;
 	for (std::uint64_t index = 0; index < pages; ++index) {
 		const auto page = address + index * page_size;
-		auto &entry = entries[index_for(page)];
+		auto &entry = entries[tlb_index(page)];
 		const auto key = page >> DARWIN_UML_GUEST_PAGE_SHIFT;
 		if ((entry.read_page & untagged) == key)
 			entry.read_page = tlb_empty_key;
@@ -118,7 +111,7 @@ std::byte *Tlb::translate_tagged(std::uint64_t address, Access access)
 	const auto tagged_page = address & ~(page_size - 1);
 	const auto key = page >> DARWIN_UML_GUEST_PAGE_SHIFT;
 	const auto tagged_key = tagged_page >> DARWIN_UML_GUEST_PAGE_SHIFT;
-	auto &entry = entries[index_for(untagged)];
+	auto &entry = entries[tlb_index(untagged)];
 	if (access == Access::write && entry.write_page == key) {
 		entry.write_page = tagged_key;
 		entry.write_data_minus_address -= (tagged_page - page);
@@ -205,7 +198,7 @@ std::byte *Tlb::translate(std::uint64_t address, Access access)
 			(address & (page_size - 1));
 	}
 	const auto key = address >> DARWIN_UML_GUEST_PAGE_SHIFT;
-	const auto index = index_for(address);
+	const auto index = tlb_index(address);
 	auto &entry = entries[index];
 	const auto cached_page = access == Access::write ?
 		entry.write_page : entry.read_page;

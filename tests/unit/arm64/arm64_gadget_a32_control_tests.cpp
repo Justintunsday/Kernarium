@@ -830,7 +830,7 @@ void a_store_without_a_reservation_fails()
  * would otherwise evict the target's write entry on every pass. */
 [[nodiscard]] constexpr std::uint64_t tlb_set(std::uint64_t key)
 {
-	return key & (::uml::memory::tlb_entry_count - 1);
+	return ::uml::memory::tlb_index(key << DARWIN_UML_GUEST_PAGE_SHIFT);
 }
 
 [[nodiscard]] std::uint32_t colliding_page(std::uint32_t target,
@@ -2941,17 +2941,16 @@ void uml_arm64_gadget_a32_neon_vst1_m_16_n();
 namespace {
 
 /* The probe's set index, in the words of the gadgets that carry it: the
- * shared probe's extract and the scaled add, with no crossing test in front
+ * shared probe's fold, extract and scaled add, with no crossing test in front
  * (a crossing transfer only misses). A wrong index would only miss, and the
  * miss helper finds the entry, so the words are what is compared. */
-void the_tlb_probe_indexes_the_set_in_two_instructions()
+void the_tlb_probe_folds_the_index()
 {
-	/* ubfx x9, x7, #12, #14; add x10, x2, x9, lsl #5 */
-	constexpr std::array<std::uint32_t, 2> small{0xd34c'64e9U,
-						      0x8b09'144aU};
-	/* ubfx x9, x7, #14, #14; add x10, x2, x9, lsl #6 */
-	constexpr std::array<std::uint32_t, 2> large{0xd34e'6ce9U,
-						      0x8b09'184aU};
+	constexpr std::array<std::uint32_t, 3> sequence{
+		0x4a47'38e9U, // eor w9, w7, w7, lsr #14
+		0xd34c'6529U, // ubfx x9, x9, #12, #14
+		0x8b09'144aU, // add x10, x2, x9, lsl #5
+	};
 	for (const auto gadget : {&uml_arm64_gadget_a32_ld_w_i,
 				  &uml_arm64_gadget_a32_st_h_i,
 				  &uml_arm64_gadget_a32_ld_b_i,
@@ -2959,9 +2958,6 @@ void the_tlb_probe_indexes_the_set_in_two_instructions()
 				  &uml_arm64_gadget_a32_neon_vst1_m_16_n}) {
 		const auto *words = reinterpret_cast<const std::uint32_t *>(
 			reinterpret_cast<std::uintptr_t>(gadget));
-		const std::span<const std::uint32_t> sequence =
-			page == 4096 ? std::span<const std::uint32_t>{small} :
-				       std::span<const std::uint32_t>{large};
 		std::size_t at = 0;
 		while (at < 24 && !std::equal(sequence.begin(), sequence.end(),
 					      words + at))
@@ -3195,7 +3191,7 @@ int main()
 	a_conditional_block_transfer_across_a_page_follows_its_condition();
 	a_double_word_load_crosses_a_page_boundary();
 	the_tlb_probe_hits_inside_a_page_and_not_across_one();
-	the_tlb_probe_indexes_the_set_in_two_instructions();
+	the_tlb_probe_folds_the_index();
 	an_entry_the_tlb_fills_hits_through_the_emitted_probe();
 	a_block_transfer_into_an_unmapped_page_faults_at_that_page();
 	advanced_simd_floating_point_uses_the_standard_fpscr();

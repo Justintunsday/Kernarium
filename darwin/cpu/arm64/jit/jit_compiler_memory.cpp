@@ -24,7 +24,7 @@ void JitCompiler::emit_translate(unsigned address, Access access,
       emitter_.test_zero(fallback, 0, page_shift, true);
     }
 
-    emit_tlb_entry(address);
+    emitter_.tlb_entry_address(address);
     const unsigned page_offset = access == Access::write ? 16U : 0U;
     const auto slow = emitter_.make_label();
     const auto complete = emitter_.make_label();
@@ -62,15 +62,7 @@ void JitCompiler::emit_tlb_set(unsigned address) {
      * still relative to the page-aligned address.
      */
     emitter_.ubfm(1, address, page_shift, 63U); // lsr x1, Xn, #page_shift
-    emit_tlb_entry(address);
-  }
-
-void JitCompiler::emit_tlb_entry(unsigned address) {
-    /* x0 = the entry of the address's page: the page number's low bits index
-     * the direct-mapped TLB, 32 bytes an entry. */
-    emitter_.ubfm(0, address, page_shift,
-                  page_shift + ::uml::memory::tlb_index_bits - 1U);
-    emitter_.add_shifted(0, 14, 0, 5);
+    emitter_.tlb_entry_address(address);
   }
 
 void JitCompiler::emit_address_offset(unsigned address,

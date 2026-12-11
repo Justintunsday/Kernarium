@@ -223,7 +223,7 @@ struct Memory final {
 void hold(::uml::memory::Tlb &tlb, const Memory &memory,
 	  std::uint64_t page) noexcept
 {
-	auto &entry = tlb.entries[(page >> 12) & (::uml::memory::tlb_entry_count - 1)];
+	auto &entry = tlb.entries[::uml::memory::tlb_index(page)];
 	entry.read_page = page >> 12;
 	entry.write_page = page >> 12;
 	entry.read_data_minus_address =

@@ -155,7 +155,7 @@ static_assert(cbnz_w(4, 24, 0) == 0x35ff'ff44U);
 /* The TLB set of a guest page key: the production table's index. */
 [[nodiscard]] constexpr std::uint64_t tlb_set(std::uint64_t key)
 {
-	return key & (uml::memory::tlb_entry_count - 1);
+	return uml::memory::tlb_index(key << page_shift);
 }
 
 /* The address of the `ordinal`-th page (1 and up) after the target's whose

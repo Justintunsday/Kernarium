@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Keep one translation unit so shared macros and local labels remain cheap. */
+#include "../layout/assembly_offsets.h"
 
 /* The gadget region: the bank, the sections its gadgets push forwarding
  * variants, cold paths and FEAT_AFP twins into, the island of branches to the
@@ -173,6 +174,13 @@ Lveneer_\symbol:
 .endm
 
 	gadget_bank_bounds begin
+/* x10 = the entry of the guest address in a W register. */
+.macro tlb_entry address
+	eor w9, \address, \address, lsr #UML_GADGET_TLB_INDEX_FOLD_SHIFT
+	ubfx x9, x9, #UML_GADGET_GUEST_PAGE_SHIFT, #UML_GADGET_TLB_INDEX_BITS
+	add x10, _swtlb, x9, lsl #UML_GADGET_TLB_SET_SHIFT
+.endm
+
 #include "engine/core_integer.inc"
 #include "engine/afp_twin.inc"
 #include "engine/floating_simd.inc"

@@ -1324,8 +1324,7 @@ void a_hit_skips_the_refill_and_a_miss_calls_it_once()
 	require(outcome.event == Event::continued && outcome.retired == 3);
 	require(refill_seen.calls == 1 + 1 + 1);
 	/* Fill the entry the way a translation does, for reads and writes. */
-	auto &entry = fixture.tlb->entries[(guest_page >> 12) &
-					   (uml::memory::tlb_entry_count - 1)];
+	auto &entry = fixture.tlb->entries[uml::memory::tlb_index(guest_page)];
 	entry.read_page = guest_page >> 12;
 	entry.read_data_minus_address = refill_host_page - guest_page;
 	entry.write_page = guest_page >> 12;
@@ -1474,8 +1473,7 @@ void top_byte_ignore_probes_the_untagged_address()
 		unit.exit(ExitKind::end, 0, unit_pc + 4);
 		const auto *code = fixture.install(unit);
 		record_sites(fixture.context, unit, code);
-		auto &entry = fixture.tlb->entries[(guest_page >> 12) &
-						   (uml::memory::tlb_entry_count - 1)];
+		auto &entry = fixture.tlb->entries[uml::memory::tlb_index(guest_page)];
 
 		for (const bool filled : {false, true}) {
 			if (filled) {
@@ -1572,8 +1570,7 @@ void a_misaligned_sp_leaves_through_the_check_when_the_page_is_cached()
 	 * exit and is never reached by an access that finds its entry. */
 	fixture.context.entries.terminal = &recording_terminal;
 	constexpr std::uint64_t guest_page = 0x6000'0000'1000ULL;
-	auto &entry = fixture.tlb->entries[(guest_page >> 12) &
-					   (uml::memory::tlb_entry_count - 1)];
+	auto &entry = fixture.tlb->entries[uml::memory::tlb_index(guest_page)];
 	entry.read_page = guest_page >> 12;
 	entry.read_data_minus_address = refill_host_page - guest_page;
 	entry.write_page = guest_page >> 12;
@@ -1659,8 +1656,7 @@ void an_exclusive_run_whose_tlb_halves_differ_leaves_by_its_mismatch_exit()
 		}
 		/* The mismatch exit has a terminal-only record: no refill resumes it. */
 		require(terminal_only_sites >= 1);
-		auto &entry = fixture.tlb->entries[(guest_page >> 12) &
-						   (uml::memory::tlb_entry_count - 1)];
+	auto &entry = fixture.tlb->entries[uml::memory::tlb_index(guest_page)];
 		entry.read_page = guest_page >> 12;
 		entry.read_data_minus_address =
 			reinterpret_cast<std::uintptr_t>(read_page.data()) - guest_page;

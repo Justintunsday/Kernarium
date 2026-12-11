@@ -453,9 +453,6 @@ private:
   /* The TLB set for the guest address in `address` in x0 and its page
    * tag in x1, as emit_translate() computes them. */
   void emit_tlb_set(unsigned address);
-  /* The index half of emit_tlb_set: x0 is the entry of the address's page,
-   * and x1 is left alone. */
-  void emit_tlb_entry(unsigned address);
   /* address += displacement: an immediate add or subtract where the value
    * encodes in one, else the constant in x9 and a register add. */
   void emit_address_offset(unsigned address, std::int64_t displacement);

@@ -3,6 +3,7 @@
 #include "jit_emitter.hpp"
 
 #include "jit_sme_transition.hpp"
+#include "memory/tlb.hpp"
 
 namespace uml::cpu::arm64 {
 
@@ -251,6 +252,16 @@ void Arm64Emitter::ubfm(unsigned destination, unsigned source, unsigned rotate,
     emit(0xd340'0000U | ((rotate & 63U) << 16) | ((mask & 63U) << 10) |
          ((source & 31U) << 5) | (destination & 31U));
   }
+
+void Arm64Emitter::tlb_entry_address(unsigned address) {
+  const auto source = address & 31U;
+  // eor w0, Waddress, Waddress, lsr #tlb_index_fold_shift
+  emit(0x4a40'0000U | (source << 16U) |
+       (::uml::memory::tlb_index_fold_shift << 10U) | (source << 5U));
+  constexpr unsigned shift = DARWIN_UML_GUEST_PAGE_SHIFT;
+  ubfm(0, 0, shift, shift + ::uml::memory::tlb_index_bits - 1U);
+  add_shifted(0, 14, 0, 5);
+}
 
 void Arm64Emitter::compare_register(unsigned left, unsigned right) {
     if (flag_clobber_ != nullptr)

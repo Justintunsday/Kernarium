@@ -119,6 +119,8 @@ public:
                                     unsigned shift_register);
   void ubfm(unsigned destination, unsigned source, unsigned rotate,
             unsigned mask);
+  // x0 = the address's entry in the TLB held in x14.
+  void tlb_entry_address(unsigned address);
   void compare_register(unsigned left, unsigned right);
   void emit_internal_flag_clobber(std::uint32_t instruction);
   /* A host ABI call. In a streaming translation it first leaves streaming

@@ -58,13 +58,21 @@ struct alignas(32) TlbEntry final {
 	std::uintptr_t write_data_minus_address{};
 };
 
-/* The table has 16,384 entries, indexed directly by the low bits of the guest
- * page number: a cache line holds two neighbouring pages' 32-byte entries. A
- * direct index never places pages n and n + 1 in one entry, which lets a
- * transfer key its probe by the page of its final byte and find a crossing as
- * a miss. */
+/* Fold address bits 26–31 into the index. The 32-bit XOR excludes the tag
+ * byte and affects only the low six index bits. Neighbouring pages either
+ * keep the same fold or change all the remaining index bits on the carry
+ * into bit 26, so a crossing probe still misses. */
 inline constexpr std::size_t tlb_index_bits = 14U;
+inline constexpr unsigned tlb_index_fold_shift = 14U;
 inline constexpr std::size_t tlb_entry_count = 1U << tlb_index_bits;
+
+[[nodiscard]] constexpr std::size_t tlb_index(std::uint64_t address) noexcept
+{
+	const auto low = static_cast<std::uint32_t>(address);
+	return ((low ^ (low >> tlb_index_fold_shift)) >>
+		DARWIN_UML_GUEST_PAGE_SHIFT) & (tlb_entry_count - 1);
+}
+
 /* Entries a flush clears one by one before clearing the whole table is
  * cheaper. A vCPU switching address spaces flushes; after a short run in the
  * other space only a few entries hold anything. */

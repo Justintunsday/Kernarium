@@ -453,6 +453,12 @@ CPU-rendering GPU prefix ([`graphics.md`](graphics.md)).
 
 ## CPU execution and scheduling
 
+The arm64 software TLB folds bits of the guest address into its direct-mapped
+index (`memory/tlb.hpp`). The gadget, JIT and AOT probes share that index
+with the refill path. Adjacent pages have distinct indices so that an
+access crossing a page boundary misses the inline probe. The top byte
+affects only the stored key when the caller uses a tagged address.
+
 Darwin owns one persistent pthread per configured vCPU, including vCPU0
 (`uml-vcpu-N-carrier`). Linux task contexts remain on guest kernel stacks and
 migrate between carriers; guest task creation does not create host threads. An

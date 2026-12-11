@@ -1237,11 +1237,13 @@ void tlb_probe_is_the_short_form() {
                      word) != compiled.code.words.end();
   };
   const auto byte_load = compile(0xe5d1'0004U); // ldrb r0,[r1,#4]
-  require(has(byte_load, 0xd34c'6500U));  // ubfx x0, x8, #12, #14
+  require(has(byte_load, 0x4a48'3900U));  // eor w0, w8, w8, lsr #14
+  require(has(byte_load, 0xd34c'6400U));  // ubfx x0, x0, #12, #14
   require(has(byte_load, 0xca48'3042U));  // eor x2, x2, x8, lsr #12
   require(!has(byte_load, 0xd34c'fd01U)); // lsr x1, x8, #12 (the long form)
   const auto word_load = compile(0xe591'0004U); // ldr r0,[r1,#4]
-  require(has(word_load, 0xd34c'6500U));
+  require(has(word_load, 0x4a48'3900U));
+  require(has(word_load, 0xd34c'6400U));
   require(has(word_load, 0x9100'0d01U));  // add x1, x8, #3
   require(has(word_load, 0xca41'3042U));  // eor x2, x2, x1, lsr #12
   require(!has(word_load, 0xca48'3042U));

@@ -92,7 +92,8 @@ three to `artifact.json`.
 The entry table is one record of 20 bytes for each group of 16 source words:
 a byte for each word (the offset of the word's native code, in words, from the
 group's anchor) and one signed 32-bit anchor, relative to the record. That is
-10 bits a word, and the blob's magic is `UMLAOT19`. A group whose entries lie
+10 bits a word. The blob's magic is `UMLAOT20`, whose native probes use the
+folded arm64 software TLB index. A group whose entries lie
 more than 254 words apart (long code for its words, or the out-of-line stubs
 of a function between them) is a row of 16 branches at the end of the unit
 instead, which the anchor names. The rewriter picks those groups from the

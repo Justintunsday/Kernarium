@@ -123,7 +123,7 @@ void wide_unmap_invalidates_only_its_range()
 	constexpr unsigned long generation = 222;
 	/* The five pages probed below occupy distinct entries, so no fill
 	 * evicts another. */
-	constexpr std::uint64_t base = 0x1600'0000;
+	constexpr std::uint64_t base = 0x1800'0000;
 	constexpr std::size_t removed = uml::memory::tlb_entry_count + 2;
 	constexpr std::size_t pages = removed + 2;
 	constexpr std::uint64_t tag = 0x5aULL << 56;
@@ -323,6 +323,19 @@ void tagged_aliases_follow_a_narrow_unmap()
 	}
 }
 
+void folded_slots_separate_stride_and_neighbour_pages()
+{
+	using uml::memory::tlb_index;
+	constexpr std::uint64_t stride = std::uint64_t{1} << 28;
+	constexpr std::uint64_t index_period = std::uint64_t{1} << 32;
+	for (std::uint64_t address = page - 1; address < index_period;
+	     address += page) {
+		require(tlb_index(address) != tlb_index(address + 1));
+		require(tlb_index(address) != tlb_index(address + stride));
+		require(tlb_index(address) == tlb_index(address | tag_a));
+	}
+}
+
 void tagged_aliases_follow_a_wide_unmap()
 {
 	constexpr unsigned long generation = 227;
@@ -513,6 +526,7 @@ int main()
 	narrow_unmap_invalidates_its_pages();
 	exclusive_load_fills_the_write_entry();
 	exclusive_load_of_a_read_only_page();
+	folded_slots_separate_stride_and_neighbour_pages();
 	tagged_aliases_follow_a_narrow_unmap();
 	tagged_aliases_follow_a_wide_unmap();
 	tagged_aliases_do_not_outlive_a_remap();

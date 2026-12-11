@@ -43,9 +43,7 @@ constexpr unsigned writeback_m = 1;
 
 void A32Compiler::emit_tlb_index(unsigned address) {
   emitter_.ubfm(1, address, page_shift, 63U); // lsr x1, Xn, #page_shift
-  emitter_.ubfm(0, address, page_shift,
-                page_shift + ::uml::memory::tlb_index_bits - 1U);
-  emitter_.add_shifted(0, 14, 0, 5);
+  emitter_.tlb_entry_address(address);
 }
 
 void A32Compiler::emit_translate(unsigned address, Access access,
@@ -63,7 +61,7 @@ void A32Compiler::emit_translate(unsigned address, Access access,
   else if (bytes > 1) {
     /* The entry is indexed by the first byte's page and compared with the
      * last byte's: an access inside one page hits as before, and a crossing
-     * one finds an entry of another page (the direct index never gives two
+     * one finds an entry of another page (the index never gives two
      * neighbouring pages the same entry), misses, and is told from a plain
      * miss on the cold path. */
     emitter_.add_immediate(1, address, static_cast<unsigned>(bytes - 1));
@@ -73,12 +71,8 @@ void A32Compiler::emit_translate(unsigned address, Access access,
   const unsigned page_offset = access == Access::write ? 16U : 0U;
   const auto slow = emitter_.make_label();
   const auto complete = emitter_.make_label();
-  /* The index is the page number's low bits, extracted from the address, and
-   * the tag compare shifts the address itself: one instruction fewer than
-   * emit_tlb_index and a compare. */
-  emitter_.ubfm(0, address, page_shift,
-                page_shift + ::uml::memory::tlb_index_bits - 1U);
-  emitter_.add_shifted(0, 14, 0, 5);
+  /* The tag compare shifts the address itself. */
+  emitter_.tlb_entry_address(address);
   emitter_.load_pair_x(2, 9, 0, page_offset);
   emitter_.emit(0xca40'0042U | (page_shift << 10) |
                 ((tag_address & 31U) << 16)); // eor x2, x2, tag, lsr #12

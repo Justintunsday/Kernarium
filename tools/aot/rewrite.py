@@ -94,9 +94,9 @@ EXIT_BUDGET, EXIT_BRANCH, EXIT_STEP, EXIT_SVC = 0, 1, 2, 3
 ABSOLUTE = 0x100
 
 PAGE = 4096
-# The magic names the entry table's layout: a record of one byte per source
-# word and a 32-bit anchor for each group of 16 words (Library.fill_entries).
-ENTRY_MAGIC = b"UMLAOT19"
+# The magic names the entry table layout and the TLB indexing contract of
+# the native units.
+ENTRY_MAGIC = b"UMLAOT20"
 # The source words of a group, and the bytes of its record: one byte for each
 # word, then the anchor.
 GROUP_WORDS = 16
@@ -147,6 +147,14 @@ def read_layout(header: pathlib.Path) -> dict[str, int]:
 
 LAYOUT_HEADER = (pathlib.Path(__file__).resolve().parents[2] / "darwin" /
                  "cpu" / "arm64" / "layout" / "assembly_offsets.h")
+
+
+def emit_tlb_index(asm: A.Assembler, layout: dict[str, int],
+                   slot: int, address: int) -> None:
+    asm.word(A.eor_reg(slot, address, address, sf=0, shift=1,
+                       amount=layout["UML_GADGET_TLB_INDEX_FOLD_SHIFT"]))
+    asm.word(A.ubfx(slot, slot, layout["UML_GADGET_GUEST_PAGE_SHIFT"],
+                   layout["UML_GADGET_TLB_INDEX_BITS"]))
 
 
 def crc32c_table() -> list[int]:
@@ -1674,9 +1682,9 @@ class Library:
         self.fn_mm.append((offset, "LOAD" if load else "STORE", total, first))
         if flip:
             asm.word(A.add_imm(T1, T0, total - 1))
-            asm.word(A.ubfx(T2, T1, 12, 14))
+            emit_tlb_index(asm, self.layout, T2, T1)
         else:
-            asm.word(A.ubfx(T2, T0, 12, 14))
+            emit_tlb_index(asm, self.layout, T2, T0)
         asm.word(A.add_reg(T2, TLB, T2, shift=0, amount=5))
         asm.word(A.ldp_x(T1, T2, T2, entry))
         if pair and not short:
@@ -1801,7 +1809,7 @@ class Library:
         asm.word(A.ubfx(T0, host_base, 0, 56))
         entry = 0 if load else 16
         self.fn_mm.append((offset, "LOAD" if load else "STORE", total, False))
-        asm.word(A.ubfx(T2, T0, 12, 14))
+        emit_tlb_index(asm, self.layout, T2, T0)
         asm.word(A.add_reg(T2, TLB, T2, shift=0, amount=5))
         asm.word(A.ldp_x(T1, T2, T2, entry))
         asm.word(A.add_reg(T2, T2, T0))
@@ -1858,7 +1866,7 @@ class Library:
             asm.word(A.ubfx(T1, T0, 0, n.bit_length() - 1))
             asm.cbz(T1, self.lab("ST", offset), sf=1, nz=True)
             self.fn_st.append(offset)
-        asm.word(A.ubfx(T2, T0, 12, 14))
+        emit_tlb_index(asm, self.layout, T2, T0)
         asm.word(A.add_reg(T2, TLB, T2, shift=0, amount=5))
         asm.word(A.ldp_x(T1, T2, T2, 16 if write else 0))
         asm.word(A.add_reg(T2, T2, T0))
@@ -2542,7 +2550,7 @@ def emit_mops_thunks(asm: A.Assembler, library: "Library") -> None:
             asm.word(A.add_imm(T2, T2, 1, sub=True))
             asm.word(A.lsr_imm(T2, T2, 12))
             asm.cbz(T2, slow2, nz=True)
-            asm.word(A.ubfx(c, pointer, 12, 14))
+            emit_tlb_index(asm, library.layout, c, pointer)
             asm.word(A.add_reg(c, TLB, c, shift=0, amount=5))
             asm.word(A.ldp_x(e, c, c, entry))
             asm.word(A.eor_reg(e, e, pointer, shift=1, amount=12))

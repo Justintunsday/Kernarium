@@ -68,7 +68,7 @@ static_assert(page_state_ring % host_page_bytes == 0 &&
  * A verdict names a physical-page record that is never reused, so an entry
  * can outlive the address space that filed it and never be answered wrongly. */
 VerdictTable g_verdicts;
-constexpr char blob_magic[8] = {'U', 'M', 'L', 'A', 'O', 'T', '1', '9'};
+constexpr char blob_magic[8] = {'U', 'M', 'L', 'A', 'O', 'T', '2', '0'};
 /* The magic names the layout, and the word after it the version of that
  * layout: a change an older runtime would misread changes the magic, and an
  * addition it can ignore raises the version, which a runtime accepts at or
@@ -1150,7 +1150,7 @@ std::uint64_t refill(void *tlb_pointer, std::uint64_t address,
 		return 0;
 	}
 	const auto page = address >> DARWIN_UML_GUEST_PAGE_SHIFT;
-	const auto &entry = tlb.entries[page & (::uml::memory::tlb_entry_count - 1)];
+	const auto &entry = tlb.entries[::uml::memory::tlb_index(address)];
 	const bool filled = (kind == ::uml::memory::Access::write ?
 		entry.write_page : entry.read_page) == page;
 #if UML_AOT_DIAGNOSTICS
@@ -1251,8 +1251,7 @@ void note_refill(const void *tlb_pointer, std::uint64_t address,
 		cause = 5;
 	} else {
 		const auto page = address >> DARWIN_UML_GUEST_PAGE_SHIFT;
-		const auto &entry =
-			tlb.entries[page & (::uml::memory::tlb_entry_count - 1)];
+		const auto &entry = tlb.entries[::uml::memory::tlb_index(address)];
 		const auto same = kind == 1 ? entry.write_page : entry.read_page;
 		const auto other = kind == 1 ? entry.read_page : entry.write_page;
 		constexpr auto empty = ::uml::memory::tlb_empty_key;

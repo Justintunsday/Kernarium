@@ -503,15 +503,15 @@ class ArtifactTests(unittest.TestCase):
         # whether its header or the descriptor names it.
         path = self.artifact / "blob.bin"
         data = bytearray(path.read_bytes())
-        data[:8] = b"UMLAOT15"
+        data[:8] = b"UMLAOT19"
         path.write_bytes(bytes(data))
         digest = R.sha256_file(path)
         self.rewrite_description(lambda d: d["blob"].update(sha256=digest))
         self.refuses("blob.bin header differs from artifact.json")
-        self.rewrite_description(lambda d: d["blob"].update(magic="UMLAOT15"))
+        self.rewrite_description(lambda d: d["blob"].update(magic="UMLAOT19"))
         # The message names the mark found and the one the tools read, so
         # that an installed artifact of an earlier layout shows what to do.
-        self.refuses("layout mark UMLAOT15, the tools of this tree read "
+        self.refuses("layout mark UMLAOT19, the tools of this tree read "
                      f"{R.BLOB_MAGIC.decode()}")
 
     def test_blob_of_another_release_is_refused(self) -> None:

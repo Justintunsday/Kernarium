@@ -874,7 +874,7 @@ struct Blob final {
 	}
 	Blob()
 	{
-		std::memcpy(bytes.data(), "UMLAOT19", 8);
+		std::memcpy(bytes.data(), "UMLAOT20", 8);
 		put32(8, 3);                   /* layout version */
 		put32(12, 256);                /* header size */
 		put32(16, 2);                  /* libraries */

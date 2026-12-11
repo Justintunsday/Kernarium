@@ -139,11 +139,13 @@ namespace encode {
 	return 0xb400'0000U | rt;
 }
 
-/* x[rd] = x[rn] ^ (x[rm] >> shift). */
+/* A shifted EOR of X or W registers. */
 [[nodiscard]] constexpr std::uint32_t eor_shifted_right(
-	unsigned rd, unsigned rn, unsigned rm, unsigned shift) noexcept
+	unsigned rd, unsigned rn, unsigned rm, unsigned shift,
+	bool is_64_bit = true) noexcept
 {
-	return 0xca40'0000U | (rm << 16U) | (shift << 10U) | (rn << 5U) | rd;
+	return (is_64_bit ? 0xca40'0000U : 0x4a40'0000U) |
+	       (rm << 16U) | (shift << 10U) | (rn << 5U) | rd;
 }
 
 /* x[rd] = x[rn] & 15. */

@@ -70,21 +70,13 @@ constexpr std::size_t offset = 0x100;
 /* The probed page, below 4 GiB for the AArch32 forms. The top bit of its
  * index is set, and so is the bit above the index in the value the index is
  * taken from, so an index one bit too narrow or too wide reads another entry.
- * The index is the page number's low 14 bits (page 0x16a5b: address
- * 0x16a5b000). */
+ * The folded bits are nonzero. */
 constexpr std::uint64_t target = 0x16a5bULL << page_shift;
 /* The next page, in another entry. */
 constexpr std::uint64_t neighbour = target + page;
 
-/* The page number one table above `key`, in the same entry. main() checks
- * that the fill path agrees. */
-[[nodiscard]] constexpr std::uint64_t alias_key(std::uint64_t key) noexcept
-{
-	return key + (std::uint64_t{1} << ::uml::memory::tlb_index_bits);
-}
-
-/* A page in the target's entry under another key. */
-constexpr std::uint64_t alias = alias_key(target >> page_shift) << page_shift;
+/* Flipping bit 26 and the index bit it folds into preserves the slot. */
+constexpr std::uint64_t alias = target ^ 0x0400'1000ULL;
 /* Where an SME load form stores what it loaded, in an entry of its own. */
 constexpr std::uint64_t spill = target + 3 * page;
 static_assert(alias + page <= (std::uint64_t{1} << 32));

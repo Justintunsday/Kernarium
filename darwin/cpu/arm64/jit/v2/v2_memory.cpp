@@ -24,8 +24,8 @@ constexpr unsigned t2 = scratch2;
 constexpr std::uint64_t page_bytes = 4096;
 
 /* The probe's constants are the TLB's layout (memory/tlb.hpp): the key is the
- * address shifted by the page shift, the slot is its low `tlb_index_bits`
- * bits and 32 bytes wide, the read key and delta are the entry's first two
+ * address shifted by the page shift. The slot uses the folded index and is
+ * 32 bytes wide. The read key and delta are the entry's first two
  * words and the write key and delta its next two. */
 constexpr unsigned page_shift = 12;
 constexpr unsigned slot_bits = 14;
@@ -141,7 +141,9 @@ void emit_address(UnitBuilder &unit, unsigned base,
 		unit.emit(encode::add_immediate(t1, t0, span - 1U));
 		last = t1;
 	}
-	unit.emit(encode::ubfx(t2, last, page_shift, slot_bits));
+	unit.emit(encode::eor_shifted_right(t2, last, last,
+		::uml::memory::tlb_index_fold_shift, false));
+	unit.emit(encode::ubfx(t2, t2, page_shift, slot_bits));
 	unit.emit(encode::add_shifted(t2, host_tlb, t2, slot_shift));
 	unit.emit(encode::load_pair(t1, t2, t2, write ? write_half : 0));
 	unit.emit(encode::eor_shifted_right(t1, t1, t0, page_shift));

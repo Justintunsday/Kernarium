@@ -83,9 +83,9 @@ def add_ext(rd: int, rn: int, rm: int, option: int, amount: int) -> int:
             (_u(amount, 3) << 10) | (rn << 5) | rd)
 
 
-def eor_reg(rd: int, rn: int, rm: int, *, shift: int = 0, amount: int = 0
-            ) -> int:
-    return ((1 << 31) | (0b10 << 29) | (0b01010 << 24) | (shift << 22) |
+def eor_reg(rd: int, rn: int, rm: int, *, shift: int = 0, amount: int = 0,
+            sf: int = 1) -> int:
+    return ((sf << 31) | (0b10 << 29) | (0b01010 << 24) | (shift << 22) |
             (rm << 16) | (_u(amount, 6) << 10) | (rn << 5) | rd)
 
 

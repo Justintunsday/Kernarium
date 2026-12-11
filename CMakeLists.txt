@@ -98,6 +98,16 @@ option(UML_BUILD_NETWORK_PROVIDER
     "Build the optional SLiRP network provider"
     ${UML_BUILD_KERNEL_RUNNER})
 
+option(UML_MACOS_UNIT_ON_SEQUOIA
+    "Build the macOS host-only unit workflow for the Sequoia runner" OFF)
+if(UML_MACOS_UNIT_ON_SEQUOIA AND
+   (NOT UML_TARGET_MACOS OR NOT UML_BUILD_UNIT_TESTS OR
+    UML_BUILD_CLI OR UML_BUILD_ANDROID17_CLI OR UML_BUILD_KERNEL_RUNNER OR
+    UML_BUILD_GPU OR UML_BUILD_NETWORK_PROVIDER OR UML_BUILD_INTEGRATION_TESTS OR
+    UML_BUILD_KERNARIUM_RUNTIME))
+    message(FATAL_ERROR "UML_MACOS_UNIT_ON_SEQUOIA requires the host-only unit configuration")
+endif()
+
 # JIT. An iOS device reaches JIT memory only through a region a debugger
 # prepares (darwin/cpu/jit_memory).
 if(UML_APPLE_PLATFORM STREQUAL "ios")
