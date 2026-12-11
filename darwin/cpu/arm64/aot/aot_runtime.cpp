@@ -313,7 +313,8 @@ namespace {
 }
 
 /* The identity of one 4 KiB page (tools/aot/rewrite.py: page_digest). */
-[[nodiscard]] std::uint64_t page_digest(const std::byte *page) noexcept
+[[nodiscard]] __attribute__((target("crc"))) std::uint64_t page_digest(
+	const std::byte *page) noexcept
 {
 	std::uint32_t low = 0;
 	std::uint32_t high = 0x9e3779b9U;
