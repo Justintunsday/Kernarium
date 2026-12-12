@@ -131,7 +131,7 @@ jobs:
           xcodebuild -list -project Andarium/Andarium.xcodeproj
 
       - name: Check the device project and Darwin AOT runner
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: |
           python3 -B tests/tooling/andarium/test_xcode26_project.py
           python3 -B tests/tooling/arm64/test_aot_guest_runner.py

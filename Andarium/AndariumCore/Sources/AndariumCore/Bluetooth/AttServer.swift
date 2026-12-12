@@ -223,11 +223,15 @@ final class AttServer {
 
     /// What the server holds, by its own count.
     var memoryUse: Int {
-        (table?.memoryUse ?? 0) + cache.bytes + preparedBytes + prepared.count * 48 + writeBytes + writes.count * 48
-            + queue.reduce(0) { $0 + $1.pdu.count + 32 } + queuedIndications.reduce(0) { $0 + $1.count + 24 } + cccd.count * 48
-            + notifying.count * 96 + carried.count * 96 + (notifyQueue.count + notifyOut.count + retiredOut.count) * 96
-            + (current?.request.count ?? 0)
-            + 512
+        var total = (table?.memoryUse ?? 0) + cache.bytes
+        total += preparedBytes + prepared.count * 48
+        total += writeBytes + writes.count * 48
+        total += queue.reduce(0) { $0 + $1.pdu.count + 32 }
+        total += queuedIndications.reduce(0) { $0 + $1.count + 24 }
+        total += cccd.count * 48 + notifying.count * 96 + carried.count * 96
+        total += (notifyQueue.count + notifyOut.count + retiredOut.count) * 96
+        total += (current?.request.count ?? 0) + 512
+        return total
     }
 
     /// The oldest write without response waits for the radio at most as long as a radio transaction.

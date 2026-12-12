@@ -163,17 +163,26 @@ public enum HciEvents {
     public static func leConnectionComplete(
         status: UInt8, handle: UInt16, peer: HciAddress, interval: UInt16, latency: UInt16, timeout: UInt16
     ) -> HciEvent {
-        le(
-            HciEventCode.LE.connectionComplete,
-            [status] + le16(handle) + [0, peer.type] + peer.bytes + le16(interval) + le16(latency) + le16(timeout) + [0])
+        var parameters: [UInt8] = [status]
+        parameters += le16(handle)
+        parameters += [0, peer.type]
+        parameters += peer.bytes
+        parameters += le16(interval)
+        parameters += le16(latency)
+        parameters += le16(timeout)
+        parameters.append(0)
+        return le(HciEventCode.LE.connectionComplete, parameters)
     }
 
     public static func leConnectionUpdateComplete(
         status: UInt8, handle: UInt16, interval: UInt16, latency: UInt16, timeout: UInt16
     ) -> HciEvent {
-        le(
-            HciEventCode.LE.connectionUpdateComplete,
-            [status] + le16(handle) + le16(interval) + le16(latency) + le16(timeout))
+        var parameters: [UInt8] = [status]
+        parameters += le16(handle)
+        parameters += le16(interval)
+        parameters += le16(latency)
+        parameters += le16(timeout)
+        return le(HciEventCode.LE.connectionUpdateComplete, parameters)
     }
 
     public static func leReadRemoteFeaturesComplete(handle: UInt16, features: UInt64) -> HciEvent {
