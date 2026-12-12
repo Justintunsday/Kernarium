@@ -93,5 +93,8 @@ library /system/priv-app/SettingsProvider/oat/arm64/SettingsProvider.odex
 library /system/lib64/libinputflinger.so
 library /system/lib64/libinput.so
 library /system/lib64/libaudiohal@aidl.so
+library /system/lib64/libGLESv2.so
+library /system/lib64/libGLESv3.so
+library /system/lib64/libvulkan.so
 
 boot /system/framework/arm64/boot*.oat
