@@ -143,8 +143,12 @@ jobs:
               fetch_gnu automake automake-1.17.tar.xz
               tar -xf "$TOOLS/src/automake-1.17.tar.xz" -C "$TOOLS/src"
               (cd "$TOOLS/src/automake-1.17" && ./configure --prefix="$TOOLS" && make -j"$(sysctl -n hw.ncpu)" && make install)
+              mkdir -p "$TOOLS/share/aclocal"
+              for d in /usr/local/share/aclocal /opt/homebrew/share/aclocal; do
+                [ -d "$d" ] && echo "$d" >> "$TOOLS/share/aclocal/dirlist"
+              done
             fi
-            if ! command -v libtoolize >/dev/null && ! command -v glibtoolize >/dev/null; then
+            if [ ! -f "$TOOLS/share/aclocal/libtool.m4" ] && [ ! -f /usr/local/share/aclocal/libtool.m4 ]; then
               fetch_gnu libtool libtool-2.5.4.tar.xz
               tar -xf "$TOOLS/src/libtool-2.5.4.tar.xz" -C "$TOOLS/src"
               (cd "$TOOLS/src/libtool-2.5.4" && ./configure --prefix="$TOOLS" && make -j"$(sysctl -n hw.ncpu)" && make install)
