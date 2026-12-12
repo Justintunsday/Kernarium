@@ -28,6 +28,7 @@ jobs:
           python3 -m unittest -v \
             tests/tooling/arm64/test_aot_cross_table_layout.py \
             tests/tooling/arm64/test_aot_debug_rows.py \
+            tests/tooling/arm64/test_aot_list_candidates.py \
             tests/tooling/arm64/test_aot_records.py \
             tests/tooling/arm64/test_aot_register_fields.py \
             tests/tooling/arm64/test_aot_release_artifact.py \

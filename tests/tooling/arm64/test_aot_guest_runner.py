@@ -950,6 +950,26 @@ class ExpectEnteredTest(unittest.TestCase):
         with self.assertRaisesRegex(runner.Failure, "does not cover"):
             self.judge(["lib64/libcrypto.so.1"], [1])
 
+    def test_libraries_summary_and_high_indices_are_parsed(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            report_path = pathlib.Path(scratch) / "report.txt"
+            report_path.write_text(
+                "report at 123456\n"
+                "libraries_summary total 96 capacity 256 overflow 2 unattributed 3 step_drops 1\n"
+                "library 63 enters 10 steps 1 cross_misses 0 verified 2 shared 0 mutable 0 rehash 0 instances 1 rebound 0\n"
+                "library 64 enters 20 steps 2 cross_misses 1 verified 4 shared 1 mutable 0 rehash 0 instances 1 rebound 0\n"
+                "library 95 enters 30 steps 0 cross_misses 0 verified 5 shared 2 mutable 0 rehash 0 instances 1 rebound 0\n"
+            )
+            parsed = runner.read_report(report_path)
+            self.assertEqual(parsed["libraries_summary.total"], 96)
+            self.assertEqual(parsed["libraries_summary.capacity"], 256)
+            self.assertEqual(parsed["libraries_summary.overflow"], 2)
+            self.assertEqual(parsed["libraries_summary.unattributed"], 3)
+            self.assertEqual(parsed["libraries_summary.step_drops"], 1)
+            self.assertEqual(parsed["library.63.enters"], 10)
+            self.assertEqual(parsed["library.64.enters"], 20)
+            self.assertEqual(parsed["library.95.enters"], 30)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

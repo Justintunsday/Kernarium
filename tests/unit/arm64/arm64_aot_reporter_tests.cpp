@@ -85,6 +85,8 @@ int main()
 	require(aot::enabled());
 	const auto text = wait_for_report(report, "count_audit runs");
 	require(!text.empty());
+	require(text.find("libraries_summary total ") != std::string::npos);
+	require(text.find(" capacity 256 overflow 0 ") != std::string::npos);
 	/* Its counters were read after the process asked for the component, and
 	 * a later report was read later still. */
 	const auto first = stamp_of(text);

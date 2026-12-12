@@ -218,8 +218,12 @@ public:
 #endif
 				break;
 			}
-			auto &shorty = state.shorts[(cpu.pc >> 2) %
-				EntryState::short_slots];
+			const std::uint64_t pc_word = cpu.pc >> 2;
+			const std::size_t short_index = static_cast<std::size_t>(
+				(pc_word ^ (pc_word >> 12) ^ (pc_word >> 24) ^
+				 static_cast<std::uint64_t>(generation)) &
+				(EntryState::short_slots - 1U));
+			auto &shorty = state.shorts[short_index];
 			if (shorty.pc == cpu.pc && shorty.streak >= short_streak &&
 			    ++shorty.skipped % short_again != 0U) {
 				note_refusal(Refusal::short_entry);

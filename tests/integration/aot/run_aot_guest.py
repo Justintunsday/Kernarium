@@ -402,7 +402,7 @@ def read_report(path: pathlib.Path) -> dict[str, int]:
         prefix = ""
         if head == "library" and rest:
             prefix, rest = f"library.{rest[0]}.", rest[1:]
-        elif head in ("find", "cross_miss", "refused", "count_audit", "count_audit_detail", "report"):
+        elif head in ("find", "cross_miss", "refused", "count_audit", "count_audit_detail", "report", "libraries_summary"):
             prefix = head + "."
         elif head in ("binds", "max_retired", "stack_free", "binders"):
             rest = fields

@@ -432,34 +432,48 @@ std::atomic<std::uint64_t> binds{0}, verifications{0}, pages_hashed{0},
 	page_slots_filled{0};
 std::array<std::atomic<std::uint64_t>, 6> refusals{};
 /* The guest addresses AOT code stepped at most: library << 40 | offset. */
+constexpr std::size_t diagnostic_library_capacity = 256;
 constexpr std::size_t step_slots = 32768;
 std::array<std::atomic<std::uint64_t>, step_slots> step_key{};
 std::array<std::atomic<std::uint64_t>, step_slots> step_count{};
-std::array<std::atomic<std::uint64_t>, 64> library_enters{};
-std::array<std::atomic<std::uint64_t>, 64> library_steps{};
+std::atomic<std::uint64_t> step_slot_drops{0};
+std::atomic<std::uint64_t> library_overflow_events{0};
+std::atomic<std::uint64_t> library_unattributed_events{0};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_enters{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_steps{};
 /* Pages of a library compared with their stored hash, and pages whose
  * verification the shared table answered. */
-std::array<std::atomic<std::uint64_t>, 64> library_verifications{};
-std::array<std::atomic<std::uint64_t>, 64> library_shared_hits{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_verifications{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_shared_hits{};
 /* Page verifications refused for lack of the kernel's immutable fact. */
-std::array<std::atomic<std::uint64_t>, 64> library_mutable_pages{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_mutable_pages{};
 /* Page verifications that the epoch of a frame's record forced (see
  * Stats::epoch_rehashes). */
-std::array<std::atomic<std::uint64_t>, 64> library_epoch_rehashes{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_epoch_rehashes{};
 /* Instances made of a library, and the ones made again (see
  * Stats::instance_rebinds); `instance_seen` holds a hash of every
  * (binder, address space, library, bias) that was made. */
-std::array<std::atomic<std::uint64_t>, 64> library_instances{};
-std::array<std::atomic<std::uint64_t>, 64> library_rebinds{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_instances{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_rebinds{};
 constexpr std::size_t instance_seen_slots = 65536;
 std::array<std::atomic<std::uint64_t>, instance_seen_slots> instance_seen{};
 /* What find() answered: an entry, or why not (FindResult), in all and per
  * library where the answer names one; and what a cross-library lookup that
  * found no entry looked at (CrossMiss). */
 std::array<std::atomic<std::uint64_t>, 8> find_results{};
-std::array<std::array<std::atomic<std::uint64_t>, 8>, 64> library_finds{};
+std::array<std::array<std::atomic<std::uint64_t>, 8>,
+	diagnostic_library_capacity> library_finds{};
 std::array<std::atomic<std::uint64_t>, 3> cross_miss_kinds{};
-std::array<std::atomic<std::uint64_t>, 64> library_cross_misses{};
+std::array<std::atomic<std::uint64_t>, diagnostic_library_capacity>
+	library_cross_misses{};
 /* The dispatches that ended with the engine running the block, by the
  * reason no entry was taken (diagnostics::EngineReason), the guest
  * instructions the engine then ran (on a page the binder knows as a library
@@ -625,16 +639,23 @@ thread_local std::uint64_t t_run_start_kind = 0;
 	}
 }
 
+constexpr std::uint32_t no_library = 0xffffffffU;
+
 #define UML_AOT_COUNT(name, amount) \
 	counters::name.fetch_add((amount), std::memory_order_relaxed)
 #define UML_AOT_COUNT_LIBRARY(name, library) \
 	do { \
-		if ((library) < 64) \
-			counters::name[(library)].fetch_add(1, \
+		const auto uml_aot_lib_ = static_cast<std::uint32_t>(library); \
+		if (uml_aot_lib_ < counters::diagnostic_library_capacity) \
+			counters::name[uml_aot_lib_].fetch_add(1, \
+				std::memory_order_relaxed); \
+		else if (uml_aot_lib_ == no_library) \
+			counters::library_unattributed_events.fetch_add(1, \
+				std::memory_order_relaxed); \
+		else \
+			counters::library_overflow_events.fetch_add(1, \
 				std::memory_order_relaxed); \
 	} while (0)
-
-constexpr std::uint32_t no_library = 0xffffffffU;
 
 /* The reason the last lookup of this thread that found no entry gave, and the
  * dispatch whose engine run is still to be counted (note_engine_run). */
@@ -675,9 +696,15 @@ void note_find(FindResult result, std::uint32_t library) noexcept
 	t_find_reason = engine_reason_of(result);
 	counters::find_results[static_cast<std::size_t>(result)].fetch_add(
 		1, std::memory_order_relaxed);
-	if (library < 64)
+	if (library < counters::diagnostic_library_capacity)
 		counters::library_finds[library][static_cast<std::size_t>(result)]
 			.fetch_add(1, std::memory_order_relaxed);
+	else if (library == no_library)
+		counters::library_unattributed_events.fetch_add(
+			1, std::memory_order_relaxed);
+	else
+		counters::library_overflow_events.fetch_add(
+			1, std::memory_order_relaxed);
 }
 
 /* A binder made an instance, in the place of a live one or not. Whether it
@@ -756,8 +783,14 @@ void note_cross_miss(const CrossTable *table, std::uint64_t address) noexcept
 	    g_cross_owner->locate(g_cross_generation, address, library, offset))
 		kind = 1;
 	counters::cross_miss_kinds[kind].fetch_add(1, std::memory_order_relaxed);
-	if (library < 64)
+	if (library < counters::diagnostic_library_capacity)
 		counters::library_cross_misses[library].fetch_add(
+			1, std::memory_order_relaxed);
+	else if (library == no_library)
+		counters::library_unattributed_events.fetch_add(
+			1, std::memory_order_relaxed);
+	else
+		counters::library_overflow_events.fetch_add(
 			1, std::memory_order_relaxed);
 }
 
@@ -774,6 +807,7 @@ void note_step(std::uint64_t key) noexcept
 			return;
 		}
 	}
+	counters::step_slot_drops.fetch_add(1, std::memory_order_relaxed);
 }
 
 /* One audit of the memory layer's executable-mapping counts: every record
@@ -986,7 +1020,14 @@ void write_report() noexcept
 		std::fprintf(file, "refill_kind read %llu write %llu\n",
 			get(counters::refill_kinds[0]), get(counters::refill_kinds[1]));
 	}
-	for (std::size_t library = 0; library < 64; ++library) {
+	std::fprintf(file, "libraries_summary total %u capacity %zu overflow %llu "
+		"unattributed %llu step_drops %llu\n",
+		directory().libraries, counters::diagnostic_library_capacity,
+		get(counters::library_overflow_events),
+		get(counters::library_unattributed_events),
+		get(counters::step_slot_drops));
+	for (std::size_t library = 0;
+	     library < counters::diagnostic_library_capacity; ++library) {
 		const auto enters = get(counters::library_enters[library]);
 		unsigned long long finds = 0;
 		for (const auto &counter : counters::library_finds[library])
@@ -2638,9 +2679,7 @@ EnterResult enter(CpuState &cpu, ::uml::memory::Tlb &tlb, const Hit &hit,
 	UML_AOT_COUNT(enters, 1);
 	UML_AOT_SAMPLE_STACK();
 #if UML_AOT_DIAGNOSTICS
-	if (hit.library < 64)
-		counters::library_enters[hit.library].fetch_add(
-			1, std::memory_order_relaxed);
+	UML_AOT_COUNT_LIBRARY(library_enters, hit.library);
 #endif
 #if UML_AOT_DIAGNOSTICS
 	/* One entry in sixteen is timed by the thread's CPU time, which a
@@ -2699,17 +2738,20 @@ EnterResult enter(CpuState &cpu, ::uml::memory::Tlb &tlb, const Hit &hit,
 		counters::svc_exits.fetch_add(1, std::memory_order_relaxed);
 	if (result.reason == Reason::step) {
 		counters::steps.fetch_add(1, std::memory_order_relaxed);
+		bool matched = false;
 		for (std::uint64_t index = 0; index < table.count; ++index) {
 			const auto &entry = table.entries[index];
 			if (cpu.pc >= entry.low && cpu.pc < entry.high) {
-				if (entry.library < 64)
-					counters::library_steps[entry.library].fetch_add(
-						1, std::memory_order_relaxed);
+				UML_AOT_COUNT_LIBRARY(library_steps, entry.library);
 				note_step((std::uint64_t{entry.library} << 40) |
 					(cpu.pc - entry.bias));
+				matched = true;
 				break;
 			}
 		}
+		if (!matched)
+			counters::library_unattributed_events.fetch_add(
+				1, std::memory_order_relaxed);
 	}
 #endif
 	return result;

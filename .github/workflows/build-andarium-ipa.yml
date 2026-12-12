@@ -71,6 +71,15 @@ jobs:
           python3 tools/aot/release_artifact.py verify --release "$ANDROID_RELEASE" --artifact "$AOT_DIR"
           test "$(head -c 8 "$AOT_DIR/blob.bin")" = UMLAOT20
 
+      - name: Inventory uncovered read-only AOT candidates in r33
+        run: |
+          python3 tools/aot/list_candidates.py \
+            --release "$ANDROID_RELEASE" \
+            --fsck-erofs "$FSCK_EROFS" \
+            --manifest "$AOT_DIR/manifest.json" \
+            --top 40 \
+            --json .build/r33-aot-candidates.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: Andarium-UMLAOT20
@@ -84,6 +93,13 @@ jobs:
           path: .build/andarium-ime/AndariumIme.apk
           if-no-files-found: error
           retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Andarium-r33-AOT-Candidates
+          path: .build/r33-aot-candidates.json
+          if-no-files-found: error
+          retention-days: 7
 
   build-ipa:
     needs: build-aot

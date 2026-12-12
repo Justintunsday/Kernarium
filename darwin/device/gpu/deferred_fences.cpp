@@ -44,6 +44,7 @@ namespace {
 DeferredFences::DeferredFences()
 {
     pending_.reserve(protocol::maximumVirtqueueSize);
+    activeContexts_.reserve(protocol::maximumVirtqueueSize);
     completions_.reserve(protocol::maximumVirtqueueSize);
 }
 
@@ -85,6 +86,7 @@ void DeferredFences::defer(
         .commandType = requestHeader.type,
         .orderingReleased = deadRing,
     });
+    addActiveContext(fence.contextId);
     busyPolls_ = 0;
 }
 
@@ -185,11 +187,38 @@ void DeferredFences::complete(std::size_t index)
     if (completions_.size() == protocol::maximumVirtqueueSize)
         throw std::runtime_error("GPU fence completion overflow");
     auto& pending = pending_[index];
+    const auto contextId = pending.fence.contextId;
     completions_.push_back(Completion {
         .requestId = pending.requestId,
         .response = std::move(pending.response),
     });
     pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));
+    removeActiveContext(contextId);
+}
+
+void DeferredFences::addActiveContext(std::uint32_t contextId)
+{
+    for (auto& entry : activeContexts_) {
+        if (entry.contextId == contextId) {
+            ++entry.count;
+            return;
+        }
+    }
+    activeContexts_.push_back(ActiveContext {
+        .contextId = contextId,
+        .count = 1,
+    });
+}
+
+void DeferredFences::removeActiveContext(std::uint32_t contextId) noexcept
+{
+    for (auto it = activeContexts_.begin(); it != activeContexts_.end(); ++it) {
+        if (it->contextId == contextId) {
+            if (--it->count == 0)
+                activeContexts_.erase(it);
+            return;
+        }
+    }
 }
 
 bool DeferredFences::takeCompletion(Completion& completion)
@@ -204,6 +233,7 @@ bool DeferredFences::takeCompletion(Completion& completion)
 void DeferredFences::clear() noexcept
 {
     pending_.clear();
+    activeContexts_.clear();
     completions_.clear();
     ringEscapes_.clear();
     orderingRelaxed_ = false;

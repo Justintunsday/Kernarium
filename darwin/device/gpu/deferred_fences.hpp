@@ -145,14 +145,8 @@ public:
     template <typename Poll>
     void forEachContext(Poll&& poll) const
     {
-        for (std::size_t index = 0; index < pending_.size(); ++index) {
-            const auto contextId = pending_[index].fence.contextId;
-            bool seen = false;
-            for (std::size_t earlier = 0; earlier < index && !seen; ++earlier)
-                seen = pending_[earlier].fence.contextId == contextId;
-            if (!seen)
-                poll(contextId);
-        }
+        for (const auto& entry : activeContexts_)
+            poll(entry.contextId);
     }
 
     /* A look at the held fences, which is `retire()`, is due when the first
@@ -240,12 +234,19 @@ private:
         unsigned consecutive {};
     };
 
+    struct ActiveContext {
+        std::uint32_t contextId {};
+        std::size_t count {};
+    };
+
     /* Whether the held command at index left the queue. */
     [[nodiscard]] bool settle(
         std::size_t index,
         int status,
         Clock::time_point now);
     void complete(std::size_t index);
+    void addActiveContext(std::uint32_t contextId);
+    void removeActiveContext(std::uint32_t contextId) noexcept;
     [[nodiscard]] RingEscapes& escapesForRing(const DeferredFence& fence);
     void reportOverdueFence(
         const Pending& pending,
@@ -253,6 +254,7 @@ private:
     void reportRingStoppedRetiring(const DeferredFence& fence) const noexcept;
 
     std::vector<Pending> pending_;
+    std::vector<ActiveContext> activeContexts_;
     std::vector<Completion> completions_;
     std::vector<RingEscapes> ringEscapes_;
     /* Set when an overdue fence releases queue ordering, and cleared once
