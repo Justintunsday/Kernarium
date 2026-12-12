@@ -670,6 +670,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true", help="fail if the resource differs from the sources")
     mode.add_argument("--coverage", action="store_true", help="fail if the app embeds something unacknowledged")
+    mode.add_argument("--refresh-aot", action="store_true",
+                      help="refresh only translated notices for a device build with an explicit artifact")
     parser.add_argument(
         "--source-root",
         type=Path,
@@ -684,21 +686,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--resource", type=Path, default=RESOURCE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.refresh_aot and not args.aot_artifact:
+        parser.error("--refresh-aot requires --aot-artifact")
     try:
-        if args.coverage:
+        if args.coverage or args.refresh_aot:
             document = json.loads(args.resource.read_text(encoding="utf-8"))
-            problems = check_document(document, embedded_frameworks(), device_components())
-            for problem in problems:
-                print(f"acknowledgements.py: {problem}", file=sys.stderr)
-            return 1 if problems else 0
-        texts = Texts(args.source_root, args.kernel_source or kernel_source_from(ROOT))
-        notices, licences_sha256 = translated_notices(aot_artifact_directory(ROOT, args.aot_artifact))
-        document = build(texts, notices, licences_sha256)
+            if args.refresh_aot:
+                notices, digest = translated_notices(args.aot_artifact)
+                indices = [i for i, entry in enumerate(document["projects"]) if entry["id"] == TRANSLATED_ID]
+                if len(indices) != 1:
+                    raise Problem("expected one translated system libraries entry")
+                document["projects"][indices[0]] = translated_project(notices)
+                document[GENERATED_FROM][AOT_LICENCES_KEY] = digest
+        else:
+            texts = Texts(args.source_root, args.kernel_source or kernel_source_from(ROOT))
+            notices, licences_sha256 = translated_notices(aot_artifact_directory(ROOT, args.aot_artifact))
+            document = build(texts, notices, licences_sha256)
         problems = check_document(document, embedded_frameworks(), device_components())
         if problems:
             for problem in problems:
                 print(f"acknowledgements.py: {problem}", file=sys.stderr)
             return 1
+        if args.coverage:
+            return 0
         rendered = render(document)
         if args.verify:
             if not args.resource.is_file() or args.resource.read_text(encoding="utf-8") != rendered:

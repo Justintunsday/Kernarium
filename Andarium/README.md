@@ -315,6 +315,15 @@ a window resize. Home and sheets follow the system appearance
 
 ## Build
 
+The [sideload workflow](../.github/workflows/build-andarium-ipa.yml) produces
+an unsigned device IPA for re-signing. It rebuilds the AOT artifact on Linux,
+refreshes its notices in the runner checkout and uses an ordinary Release
+build. The archive acceptance descriptors remain unchanged.
+
+On Xcode 26 the workflow derives a device-only `project.pbxproj` from the
+JSON project for the shared Andarium scheme. The app uses the iOS 26 paths
+for media and sensors and omits iOS 27 fold and Shortcuts integration.
+
 Packaging the Android runtime alone, and staging the system from the accepted
 release, need no Linux runtime build:
 

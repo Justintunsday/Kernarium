@@ -81,9 +81,10 @@ case "$JOBS" in
 esac
 [ "$JOBS" -gt 0 ] || fail "jobs must be a positive integer"
 [ "$(uname -s)" = Darwin ] || fail "the network build requires macOS"
-case "$(uname -m)" in
-arm64|aarch64) ;;
-*) fail "the iOS network build requires an arm64 host" ;;
+case "$(uname -m):$PLATFORM" in
+arm64:*|aarch64:*) BUILD_TRIPLE=arm-apple-darwin ;;
+x86_64:ios) BUILD_TRIPLE=x86_64-apple-darwin ;;
+*) fail "the iOS network build requires arm64, or Intel for the device" ;;
 esac
 case "$PLATFORM" in
 ios-simulator)
@@ -233,7 +234,7 @@ mkdir -p -- "$BUILDS/libffi"
 		AR="$AR" NM="$NM" RANLIB="$RANLIB" \
 		CFLAGS="-O2 -fPIC" LDFLAGS="-target $TARGET -isysroot $SDK_ROOT" \
 		"$LIBFFI_SOURCE/configure" \
-		--build=arm-apple-darwin --host=aarch64-apple-darwin \
+		--build="$BUILD_TRIPLE" --host=aarch64-apple-darwin \
 		--prefix="$STAGE" --libdir="$STAGE/lib" \
 		--disable-shared --enable-static --disable-docs \
 		--disable-multi-os-directory

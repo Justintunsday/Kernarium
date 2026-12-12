@@ -5,6 +5,7 @@ import AppIntents
 import CoreSpotlight
 import Foundation
 
+#if compiler(>=6.4)
 /// Add to Home Screen is an App Intent: one entity for each Android app that
 /// has a launcher icon, and one intent that brings Andarium to the front and
 /// opens it. Apple's Shortcuts shows the entities as tiles under Andarium, and
@@ -159,3 +160,4 @@ nonisolated struct AndroidAppShortcuts: AppShortcutsProvider {
         )
     }
 }
+#endif

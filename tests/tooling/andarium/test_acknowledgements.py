@@ -246,6 +246,21 @@ class GeneratedFromTests(unittest.TestCase):
         digest = self.document[ack.GENERATED_FROM][ack.AOT_LICENCES_KEY]
         self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
+    def test_device_refresh_changes_only_the_translated_entry_and_digest(self) -> None:
+        directory = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        resource = directory / ack.RESOURCE.name
+        resource.write_bytes(ack.RESOURCE.read_bytes())
+        notices = [{"title": "App", "text": "An additional library"}]
+        digest = "ab" * 32
+        with mock.patch.object(ack, "translated_notices", return_value=(notices, digest)) as read:
+            self.assertEqual(ack.main(["--refresh-aot", "--resource", str(resource),
+                                       "--aot-artifact", str(directory)]), 0)
+            read.assert_called_once_with(directory)
+        self.document[ack.GENERATED_FROM][ack.AOT_LICENCES_KEY] = digest
+        entry = next(p for p in self.document["projects"] if p["id"] == ack.TRANSLATED_ID)
+        entry["texts"] = notices
+        self.assertEqual(json.loads(resource.read_text(encoding="utf-8")), self.document)
+
     def test_a_resource_without_a_well_formed_digest_fails(self) -> None:
         frameworks, components = ack.embedded_frameworks(), ack.device_components()
         for label, change in (

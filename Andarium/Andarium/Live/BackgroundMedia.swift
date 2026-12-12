@@ -512,6 +512,7 @@ final class AudioSessionObserver {
                 MainActor.assumeIsolated { body(notification) }
             })
         }
+        #if compiler(>=6.4)
         if #available(iOS 27.0, *) {
             // An interruption is the session becoming inactive with an
             // interruption context; the system's advice to resume follows
@@ -527,6 +528,9 @@ final class AudioSessionObserver {
         } else {
             Self.observeLegacyInterruption(observe: observe, tell: tell)
         }
+        #else
+        Self.observeLegacyInterruption(observe: observe, tell: tell)
+        #endif
         observe(AVAudioSession.routeChangeNotification) { [weak self] notification in
             let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)
                 .flatMap { AVAudioSession.RouteChangeReason(rawValue: $0.uintValue) }

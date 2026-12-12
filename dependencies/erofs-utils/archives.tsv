@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name	url	sha256
+erofs-utils_1.8.6.orig.tar.gz	https://deb.debian.org/debian/pool/main/e/erofs-utils/erofs-utils_1.8.6.orig.tar.gz	5b221dc3fd6d151425b30534ede46fb7a90dc233a8659cba0372796b0a066547

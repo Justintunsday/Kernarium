@@ -207,6 +207,10 @@ tooling checks in the same change.
 
 ## Host prerequisites
 
+An Intel Mac running Sequoia can cross-compile the iOS device network and
+GPU prefixes. The Mesa build tools and Venus generator run on the Mac.
+Both prefixes still target arm64 iOS.
+
 Dependency preparation and builds require the Apple command-line tools plus
 CMake 3.27 or newer, Ninja, GNU Make, Meson, Python 3.11 or newer,
 `pkg-config`, Git, rsync, Autoconf, Automake, gettext, GNU libtool, gperf, and

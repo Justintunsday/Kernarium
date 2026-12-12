@@ -148,6 +148,13 @@ uml_add_tooling_test(
     LABELS andarium
     TIMEOUT 60)
 
+uml_add_tooling_test(
+    NAME andarium-xcode26-project
+    COMMAND ${Python3_EXECUTABLE} -B
+        ${PROJECT_SOURCE_DIR}/tests/tooling/andarium/test_xcode26_project.py
+    LABELS andarium;package
+    TIMEOUT 30)
+
 # The screenshot script takes one run at a time into a directory, refuses a
 # second run at once and releases the directory however a run ends.
 uml_add_tooling_test(

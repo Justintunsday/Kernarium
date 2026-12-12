@@ -14,7 +14,9 @@ extension IPadAppHost {
         var answer: Bool?
         if #available(iOS 26.1, *) { answer = info.isiOSAppOnVision }
         var tiles = false
+        #if compiler(>=6.4)
         if #available(iOS 27.0, *) { tiles = true }
+        #endif
         return IPadAppHost(
             isiOSAppOnMac: info.isiOSAppOnMac, visionAnswer: answer, machine: hardwareMachine(),
             hasAppTilesInShortcuts: tiles)
@@ -100,9 +102,11 @@ struct SystemCameraSource: CameraAccessSource {
             .builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera,
             .builtInDualCamera, .builtInDualWideCamera, .builtInTripleCamera,
         ]
+        #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             types += [.builtInOuterUltraWideCamera, .builtInInnerUltraWideCamera]
         }
+        #endif
         return !AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .front)
             .devices.isEmpty
     }

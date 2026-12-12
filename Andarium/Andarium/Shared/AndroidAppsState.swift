@@ -451,6 +451,7 @@ protocol AndroidAppsSearchIndexing: AnyObject {
 /// nothing to write, and no host there asks (`AndroidAppsHub.hostOffers`).
 @MainActor
 final class SpotlightAppsIndex: AndroidAppsSearchIndexing {
+    #if compiler(>=6.4)
     func offer(_ apps: [AndroidApp]) async -> Bool {
         guard #available(iOS 27.0, *) else { return true }
         let index = CSSearchableIndex.default()
@@ -490,6 +491,12 @@ final class SpotlightAppsIndex: AndroidAppsSearchIndexing {
             AndroidAppShortcuts.updateAppShortcutParameters()
         }
     }
+    #else
+    func offer(_ apps: [AndroidApp]) async -> Bool { true }
+    func add(_ apps: [AndroidApp]) async -> Bool { true }
+    func withdraw() async -> Bool { true }
+    func shortcutsChanged() {}
+    #endif
 }
 
 /// The one path every write to Spotlight takes: the refresh, the switch, the
@@ -704,9 +711,11 @@ nonisolated final class AndroidAppsHub: @unchecked Sendable {
         hostOffers ? (store.catalog()?.apps ?? []) : []
     }
 
+    #if compiler(>=6.4)
     /// The entities of the cache, as the query answers.
     @available(iOS 27.0, *)
     func entities() -> [AndroidAppEntity] {
         listedApps().map(AndroidAppEntity.init)
     }
+    #endif
 }

@@ -114,6 +114,7 @@ private final class RendererFeed: PictureInPictureFeed {
     }
 }
 
+#if compiler(>=6.4)
 /// iOS 27: the frames go through the receiver of a render synchronizer that
 /// runs on the host clock, so a frame stamped with the time it is made is due
 /// as it arrives, and each enqueue reports its outcome.
@@ -160,6 +161,7 @@ private final class ReceiverFeed: PictureInPictureFeed {
         Task { await receiver.flush(removingDisplayedImage: true) }
     }
 }
+#endif
 
 private let runtimeFrameSink: kernarium_runtime_frame_sink = { context, buffer in
     guard let context, let buffer else { return }
@@ -368,6 +370,7 @@ final class GuestPictureInPicture: NSObject, PictureInPictureWindow {
         guard pictureInPicture == nil else { return }
         configureAudioSession()
         if feed == nil {
+            #if compiler(>=6.4)
             if #available(iOS 27.0, *) {
                 feed = ReceiverFeed(
                     layer: layer,
@@ -376,6 +379,9 @@ final class GuestPictureInPicture: NSObject, PictureInPictureWindow {
             } else {
                 feed = RendererFeed(layer: layer)
             }
+            #else
+            feed = RendererFeed(layer: layer)
+            #endif
         }
         feed?.prepare()
         let source = AVPictureInPictureController.ContentSource(
