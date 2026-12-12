@@ -722,7 +722,6 @@ CSYM(uml_arm64_gadget_same_base_rows_end):
 .purgem sb_access_scalar_store
 .purgem sb_access_scalar_load
 .purgem sb_translate
-.purgem sb_single
-.purgem sb_wb_follower_address
+.purgem sb_single_address
 .purgem sb_rewind
 .purgem sb_room
