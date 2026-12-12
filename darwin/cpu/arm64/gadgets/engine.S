@@ -214,5 +214,6 @@ Lveneer_\symbol:
 /* Only into the run part, behind the run heads, so no established gadget
  * moves. */
 #include "engine/same_base.inc"
+#include "engine/test_branch.inc"
 	afp_twin_table_end
 	gadget_bank_bounds end

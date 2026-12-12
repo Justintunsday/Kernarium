@@ -387,6 +387,84 @@ void branches_on_xzr_are_unconditional(
 		}
 }
 
+/* TST (shifted register, shift=0): ANDS XZR/WZR, Rn, Rm */
+[[nodiscard]] constexpr std::uint32_t test_register(
+	bool wide, unsigned left, unsigned right) noexcept
+{
+	return (wide ? 0xea00'001fU : 0x6a00'001fU) | (left << 5) | (right << 16);
+}
+
+/* TST (immediate): ANDS XZR/WZR, Rn, #0xf (immr=0, imms=3, N=wide). */
+[[nodiscard]] constexpr std::uint32_t test_immediate_0xf(
+	bool wide, unsigned source) noexcept
+{
+	return (wide ? 0xf240'0c1fU : 0x7200'0c1fU) | (source << 5);
+}
+
+void fused_test_branch_pairs(std::int64_t displacement)
+{
+	const auto target = at(1, displacement);
+	const auto fallthrough = at(2);
+	for (const bool wide : {false, true})
+		for (unsigned condition = 0; condition < 2U; ++condition) {
+			const auto branch = encode_conditional_branch(
+				false, condition, displacement);
+
+			const auto reg_unlinked = build(
+				{test_register(wide, 3, 4), branch, nop}, nullptr);
+			const auto reg_words = reg_unlinked.program.words();
+			require(reg_unlinked.complete && reg_words.size() == 4U &&
+					reg_unlinked.program.instruction_count() == 2U,
+				"unlinked TST register + B.EQ/B.NE was not one terminal entry");
+			require(reg_words[0] == entry(selection::test_register_branch_gadget(
+						wide, condition, false)) &&
+					reg_words[1] == ((static_cast<std::uintptr_t>(3U * 8U) << 16) |
+						(static_cast<std::uintptr_t>(4U * 8U) << 32)) &&
+					reg_words[2] == target && reg_words[3] == fallthrough,
+				"unlinked TST register + B.EQ/B.NE fields changed");
+
+			const auto imm_unlinked = build(
+				{test_immediate_0xf(wide, 3), branch, nop}, nullptr);
+			const auto imm_words = imm_unlinked.program.words();
+			require(imm_unlinked.complete && imm_words.size() == 4U &&
+					imm_unlinked.program.instruction_count() == 2U,
+				"unlinked TST immediate + B.EQ/B.NE was not one terminal entry");
+			require(imm_words[0] == entry(selection::test_immediate_branch_gadget(
+						wide, condition, false)) &&
+					imm_words[1] == (static_cast<std::uintptr_t>(3U * 8U) |
+						(static_cast<std::uintptr_t>(0xfU) << 16)) &&
+					imm_words[2] == target && imm_words[3] == fallthrough,
+				"unlinked TST immediate + B.EQ/B.NE fields changed");
+
+			Cells cells;
+			const auto reg_inline = build(
+				{test_register(wide, 3, 4), branch, nop, nop}, &cells);
+			const auto reg_iwords = reg_inline.program.words();
+			require(reg_inline.complete &&
+					reg_inline.program.instruction_count() == 4U &&
+					reg_iwords[0] == entry(selection::test_register_branch_inline_gadget(
+						wide, condition)) &&
+					reg_iwords[1] == ((static_cast<std::uintptr_t>(3U * 8U) << 16) |
+						(static_cast<std::uintptr_t>(4U * 8U) << 32) |
+						(2ULL << 48)) &&
+					reg_iwords[2] == cells.word(target),
+				"linked TST register + B.EQ/B.NE inline fields changed");
+
+			const auto imm_inline = build(
+				{test_immediate_0xf(wide, 3), branch, nop, nop}, &cells);
+			const auto imm_iwords = imm_inline.program.words();
+			require(imm_inline.complete &&
+					imm_inline.program.instruction_count() == 4U &&
+					imm_iwords[0] == entry(selection::test_immediate_branch_inline_gadget(
+						wide, condition)) &&
+					imm_iwords[1] == (static_cast<std::uintptr_t>(3U * 8U) |
+						(static_cast<std::uintptr_t>(0xfU) << 16) |
+						(2ULL << 48)) &&
+					imm_iwords[2] == cells.word(target),
+				"linked TST immediate + B.EQ/B.NE inline fields changed");
+		}
+}
+
 } // namespace
 } // namespace uml::emulator::tests::base_control
 
@@ -398,6 +476,7 @@ int main()
 		unlinked_fused_pairs(displacement);
 		linked_fused_pairs_inline_their_fall_through(displacement);
 		a_full_suffix_table_ends_the_block_at_a_fused_pair(displacement);
+		fused_test_branch_pairs(displacement);
 		linked_compare_branches(displacement);
 		linked_conditional_branches(displacement);
 		linked_test_branches(short_displacements[i]);

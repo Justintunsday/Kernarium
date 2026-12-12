@@ -467,11 +467,40 @@ DecodeResult decode_data_processing(DecodeContext &context)
 			/* A non-flag-setting write to XZR/WZR has no effect. */
 			emit(words, uml_arm64_gadget_nop);
 		} else {
+			const bool invert = (instruction & 0x0020'0000U) != 0;
+			/* Guest TST of two unshifted registers followed by
+			 * B.EQ or B.NE: fuse to remove the dispatch and the
+			 * `msr nzcv, x27` reload. */
+			if (operation == 3U && !invert && shift == 0U &&
+			    destination == 31U && left != 31U && right != 31U &&
+			    !context.following.empty() &&
+			    (context.following.front() & 0xff00'0010U) ==
+				    0x5400'0000U) {
+				const auto branch = context.following.front();
+				const unsigned condition = branch & 15U;
+				if (const auto fused = test_register_branch_gadget(
+					    is_64_bit, condition,
+					    resolve_link != nullptr);
+				    fused != nullptr) {
+					const auto operand =
+						(static_cast<std::uintptr_t>(
+							 left * sizeof(std::uint64_t))
+						 << 16) |
+						(static_cast<std::uintptr_t>(
+							 right * sizeof(std::uint64_t))
+						 << 32);
+					return emit_fused_compare_branch(
+						context, branch, fused,
+						resolve_link ?
+						test_register_branch_inline_gadget(
+							is_64_bit, condition) : nullptr,
+						operand, 48);
+				}
+			}
 			const unsigned shift_kind = shift == 0U ? 0U :
 				((instruction >> 22) & 3U) + 1U;
 			emit(words, logical_shifted_gadget(is_64_bit,
-				operation,
-				(instruction & 0x0020'0000U) != 0,
+				operation, invert,
 				shift_kind, left == 31U, right == 31U,
 				destination == 31U));
 			emit(words, destination |
@@ -536,15 +565,43 @@ DecodeResult decode_data_processing(DecodeContext &context)
 			return illegal_instruction(context);
 		const unsigned destination = instruction & 31U;
 		const unsigned source = (instruction >> 5) & 31U;
+		const unsigned operation = (instruction >> 29) & 3U;
+		/* Guest TST-immediate (ANDS XZR/WZR, Rn, #imm) followed by
+		 * B.EQ or B.NE, when the mask fits in 32 bits (always true for
+		 * 32-bit TST, and covers common bitmask tests for 64-bit). */
+		if (operation == 3U && destination == 31U && source != 31U &&
+		    (*immediate >> 32) == 0U && !context.following.empty() &&
+		    (context.following.front() & 0xff00'0010U) ==
+			    0x5400'0000U) {
+			const auto branch = context.following.front();
+			const unsigned condition = branch & 15U;
+			if (const auto fused = test_immediate_branch_gadget(
+				    is_64_bit, condition,
+				    resolve_link != nullptr);
+			    fused != nullptr) {
+				const auto operand =
+					static_cast<std::uintptr_t>(
+						source * sizeof(std::uint64_t)) |
+					(static_cast<std::uintptr_t>(
+						 static_cast<std::uint32_t>(*immediate))
+					 << 16);
+				return emit_fused_compare_branch(
+					context, branch, fused,
+					resolve_link ?
+					test_immediate_branch_inline_gadget(
+						is_64_bit, condition) : nullptr,
+					operand, 48);
+			}
+		}
 		if (destination == source && destination != 31U) {
 			/* The baked entry reads no register field: the immediate
 			 * is its only operand. */
 			emit(words, logical_immediate_inplace_gadget(is_64_bit,
-				(instruction >> 29) & 3U, destination));
+				operation, destination));
 			emit(words, static_cast<std::uintptr_t>(*immediate));
 		} else {
 			emit(words, logical_immediate_gadget(is_64_bit,
-				(instruction >> 29) & 3U, source == 31U,
+				operation, source == 31U,
 				destination == 31U));
 			const auto registers = destination |
 				(static_cast<std::uintptr_t>(source) << 8);

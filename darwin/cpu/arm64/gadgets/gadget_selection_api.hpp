@@ -205,6 +205,15 @@ extern const RcpcStoreGadgets rcpc_store_gadgets;
 	bool, unsigned int) noexcept;
 [[nodiscard]] Gadget compare_register_branch_inline_gadget(
 	bool, unsigned int) noexcept;
+/* Fused guest TST (register or low-32-bit immediate) + B.EQ/B.NE. */
+[[nodiscard]] Gadget test_register_branch_gadget(
+	bool wide, unsigned int condition, bool linked) noexcept;
+[[nodiscard]] Gadget test_register_branch_inline_gadget(
+	bool wide, unsigned int condition) noexcept;
+[[nodiscard]] Gadget test_immediate_branch_gadget(
+	bool wide, unsigned int condition, bool linked) noexcept;
+[[nodiscard]] Gadget test_immediate_branch_inline_gadget(
+	bool wide, unsigned int condition) noexcept;
 [[nodiscard]] Gadget compare_branch_gadget(bool, bool, bool) noexcept;
 [[nodiscard]] Gadget test_bit_branch_gadget(bool, bool) noexcept;
 [[nodiscard]] Gadget mops_gadget(unsigned int, unsigned int, bool) noexcept;

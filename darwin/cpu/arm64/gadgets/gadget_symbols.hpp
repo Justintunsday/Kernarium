@@ -2135,6 +2135,19 @@ UML_DECLARE_COMPARE_BRANCH(x, nz)
 UML_DECLARE_TEST_BIT_BRANCH(z)
 UML_DECLARE_TEST_BIT_BRANCH(nz)
 #undef UML_DECLARE_TEST_BIT_BRANCH
+#define UML_DECLARE_FUSED_TEST_BRANCH(kind, width, name) \
+	void uml_arm64_gadget_##kind##_branch_##width##_##name(); \
+	void uml_arm64_gadget_##kind##_branch_##width##_##name##_linked(); \
+	void uml_arm64_gadget_##kind##_branch_##width##_##name##_inline();
+UML_DECLARE_FUSED_TEST_BRANCH(test_register, x, eq)
+UML_DECLARE_FUSED_TEST_BRANCH(test_register, w, eq)
+UML_DECLARE_FUSED_TEST_BRANCH(test_register, x, ne)
+UML_DECLARE_FUSED_TEST_BRANCH(test_register, w, ne)
+UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, x, eq)
+UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, w, eq)
+UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, x, ne)
+UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, w, ne)
+#undef UML_DECLARE_FUSED_TEST_BRANCH
 void uml_arm64_gadget_link_exit();
 }
 

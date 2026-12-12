@@ -86,6 +86,92 @@ namespace uml::cpu::arm64::gadgets::selection {
 	return wide ? wide_inline[condition] : narrow_inline[condition];
 }
 
+/* Fused TST (ANDS with XZR/WZR destination) of two registers + B.EQ/B.NE. */
+[[nodiscard]] Gadget test_register_branch_gadget(
+	bool wide, unsigned condition, bool linked) noexcept
+{
+	if (condition > 1U)
+		return nullptr;
+	static constexpr std::array<Gadget, 2> wide_direct{
+		uml_arm64_gadget_test_register_branch_x_eq,
+		uml_arm64_gadget_test_register_branch_x_ne,
+	};
+	static constexpr std::array<Gadget, 2> narrow_direct{
+		uml_arm64_gadget_test_register_branch_w_eq,
+		uml_arm64_gadget_test_register_branch_w_ne,
+	};
+	static constexpr std::array<Gadget, 2> wide_linked{
+		uml_arm64_gadget_test_register_branch_x_eq_linked,
+		uml_arm64_gadget_test_register_branch_x_ne_linked,
+	};
+	static constexpr std::array<Gadget, 2> narrow_linked{
+		uml_arm64_gadget_test_register_branch_w_eq_linked,
+		uml_arm64_gadget_test_register_branch_w_ne_linked,
+	};
+	if (linked)
+		return wide ? wide_linked[condition] : narrow_linked[condition];
+	return wide ? wide_direct[condition] : narrow_direct[condition];
+}
+
+[[nodiscard]] Gadget test_register_branch_inline_gadget(
+	bool wide, unsigned condition) noexcept
+{
+	if (condition > 1U)
+		return nullptr;
+	static constexpr std::array<Gadget, 2> wide_inline{
+		uml_arm64_gadget_test_register_branch_x_eq_inline,
+		uml_arm64_gadget_test_register_branch_x_ne_inline,
+	};
+	static constexpr std::array<Gadget, 2> narrow_inline{
+		uml_arm64_gadget_test_register_branch_w_eq_inline,
+		uml_arm64_gadget_test_register_branch_w_ne_inline,
+	};
+	return wide ? wide_inline[condition] : narrow_inline[condition];
+}
+
+/* Fused TST (ANDS with XZR/WZR destination) of a low-32-bit immediate + B.EQ/B.NE. */
+[[nodiscard]] Gadget test_immediate_branch_gadget(
+	bool wide, unsigned condition, bool linked) noexcept
+{
+	if (condition > 1U)
+		return nullptr;
+	static constexpr std::array<Gadget, 2> wide_direct{
+		uml_arm64_gadget_test_immediate_branch_x_eq,
+		uml_arm64_gadget_test_immediate_branch_x_ne,
+	};
+	static constexpr std::array<Gadget, 2> narrow_direct{
+		uml_arm64_gadget_test_immediate_branch_w_eq,
+		uml_arm64_gadget_test_immediate_branch_w_ne,
+	};
+	static constexpr std::array<Gadget, 2> wide_linked{
+		uml_arm64_gadget_test_immediate_branch_x_eq_linked,
+		uml_arm64_gadget_test_immediate_branch_x_ne_linked,
+	};
+	static constexpr std::array<Gadget, 2> narrow_linked{
+		uml_arm64_gadget_test_immediate_branch_w_eq_linked,
+		uml_arm64_gadget_test_immediate_branch_w_ne_linked,
+	};
+	if (linked)
+		return wide ? wide_linked[condition] : narrow_linked[condition];
+	return wide ? wide_direct[condition] : narrow_direct[condition];
+}
+
+[[nodiscard]] Gadget test_immediate_branch_inline_gadget(
+	bool wide, unsigned condition) noexcept
+{
+	if (condition > 1U)
+		return nullptr;
+	static constexpr std::array<Gadget, 2> wide_inline{
+		uml_arm64_gadget_test_immediate_branch_x_eq_inline,
+		uml_arm64_gadget_test_immediate_branch_x_ne_inline,
+	};
+	static constexpr std::array<Gadget, 2> narrow_inline{
+		uml_arm64_gadget_test_immediate_branch_w_eq_inline,
+		uml_arm64_gadget_test_immediate_branch_w_ne_inline,
+	};
+	return wide ? wide_inline[condition] : narrow_inline[condition];
+}
+
 [[nodiscard]] Gadget conditional_branch_gadget(unsigned condition) noexcept
 {
 	switch (condition) {

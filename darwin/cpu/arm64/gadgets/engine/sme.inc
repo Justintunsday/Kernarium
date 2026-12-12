@@ -57,6 +57,7 @@ CSYM(uml_arm64_gadget_streaming_rows_begin):
 	streaming_row move_wide_packed_zero, constant_store_end
 	streaming_row test_bit_branch_z, test_bit_branch_end
 	streaming_row bitfield_shift_w_lsl, bitfield_shift_end
+	streaming_row test_branch_begin, test_branch_end
 	streaming_entry sysreg_fpcr_read_afp
 	streaming_entry return_x30_cached
 #if UML_GADGET_EXECUTION_HISTOGRAM

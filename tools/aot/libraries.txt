@@ -90,5 +90,8 @@ library /system/lib64/libcodec2_vndk.so
 library /system/lib64/libcodec2_aidl_client.so
 library /system/bin/sh
 library /system/priv-app/SettingsProvider/oat/arm64/SettingsProvider.odex
+library /system/lib64/libinputflinger.so
+library /system/lib64/libinput.so
+library /system/lib64/libaudiohal@aidl.so
 
 boot /system/framework/arm64/boot*.oat
