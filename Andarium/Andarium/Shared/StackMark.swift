@@ -129,7 +129,13 @@ private struct StackGeometry: Sendable {
             }
         }
         let turn = degrees * .pi / 180
-        return points.map { CGPoint(x: $0.x * cos(turn) - $0.y * sin(turn), y: $0.x * sin(turn) + $0.y * cos(turn)) }
+        let cosTurn: Double = cos(turn)
+        let sinTurn: Double = sin(turn)
+        return points.map {
+            let x = Double($0.x)
+            let y = Double($0.y)
+            return CGPoint(x: x * cosTurn - y * sinTurn, y: x * sinTurn + y * cosTurn)
+        }
     }
 
     private static func project(_ point: CGPoint, height: Double) -> CGPoint {
