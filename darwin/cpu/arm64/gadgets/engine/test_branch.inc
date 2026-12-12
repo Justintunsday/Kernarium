@@ -17,10 +17,23 @@
 
 gadget test_branch_begin
 
+.macro test_branch_follow_link link
+	ldp x8, _stream, [\link, #UML_GADGET_LINK_PAIR]
+	ldurb w11, [_stream, #UML_GADGET_LINK_HEADER_COUNT]
+	add x29, x29, x11
+	tbnz x29, #63, 98f
+	ldur x9, [_stream, #UML_GADGET_LINK_HEADER_PC]
+	str x9, [_vcpu, #UML_GADGET_CPU_PC]
+	mov w0, wzr
+	b uml_arm64_gadget_leave
+98:
+	br x8
+.endm
+
 .macro test_branch_select linked, condition
 	.if \linked
 	csel x8, x19, x20, \condition
-	follow_block_link x8
+	test_branch_follow_link x8
 	.else
 	csel x9, x19, x20, \condition
 	str x9, [_vcpu, #UML_GADGET_CPU_PC]
@@ -34,7 +47,7 @@ gadget test_branch_begin
 	next_gadget
 99:
 	sub x29, x29, x20
-	follow_block_link x19
+	test_branch_follow_link x19
 .endm
 
 .macro test_register_branch bits64, width, name, condition, linked
@@ -140,6 +153,7 @@ test_branch_pair ne, ne
 .purgem test_register_branch
 .purgem test_branch_select
 .purgem test_branch_inline_tail
+.purgem test_branch_follow_link
 
 gadget test_branch_end
 
