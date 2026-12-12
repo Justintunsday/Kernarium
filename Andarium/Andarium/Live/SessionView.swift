@@ -13,6 +13,14 @@ struct SessionView: View {
     var body: some View {
         @Bindable var model = model
         content
+            // Native iOS keyboard responder bridged to Android's IME.
+            .background {
+                if let runtime {
+                    IosKeyboardOverlay(bridge: runtime.iosKeyboard)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             // The text message bar, over Android and above the keyboard.
             .overlay(alignment: .bottom) { TextMessageBarOverlay() }
             .statusBarHidden(true)

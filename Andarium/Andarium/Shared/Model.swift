@@ -105,6 +105,10 @@ final class SessionState {
     /// The text message being written in the bar over Android, and how the
     /// last send went. It lasts for this run.
     let textMessage = TextMessageState()
+    /// True while Android's bridge IME is presenting the native iOS keyboard.
+    var iosKeyboardActive = false
+    /// Current state of the iOS keyboard bridge for Settings display.
+    var iosKeyboardStatus: IosKeyboardStatus = .off
 
     /// The address the preview shows, from the range reserved for examples.
     static let previewAddress = "198.51.100.23"
@@ -1205,6 +1209,10 @@ final class AppModel {
     /// What is kept of the setting across launches; nil where the launch
     /// decided it.
     var pointerAsTouchToKeep: Bool? { pointerAsTouchDecidedByLaunch ? nil : pointerAsTouch }
+    /// Settings' "Use iOS keyboard" (`IosKeyboardPreference`).
+    var iosKeyboard = true
+    var iosKeyboardDecidedByLaunch = false
+    var iosKeyboardToKeep: Bool? { iosKeyboardDecidedByLaunch ? nil : iosKeyboard }
     /// Settings' "Side keys opacity when idle": the closed keys' opacity once
     /// left alone, from the floor (0.2) to 1. Kept for the install
     /// (`SideKeysPreference`).
@@ -1226,14 +1234,17 @@ final class AppModel {
     var sessionSettingsOpen = false
     /// The share sheet of a bug report is up over the session.
     var shareSheetUp = false
+    /// True while a sheet, alert, Settings, or the text message bar covers the guest.
+    var overlayBlocksGuest: Bool {
+        sessionSettingsOpen || session.textMessage.isOpen || sheet != nil || alert != nil
+            || legacyInstallQuestion != nil || shareSheetUp || askingToTurnOffHeatLimit
+    }
     /// The guest has the hardware keys unless something is over it that needs
     /// them (Settings, the text message bar, a sheet, an alert, the share
-    /// sheet): the sheet takes the keys, and the guest takes them back when
-    /// it goes. The pointer lock
-    /// goes with them.
+    /// sheet, or the native iOS keyboard bridge): the overlay takes the keys,
+    /// and the guest takes them back when it goes.
     var guestHasKeys: Bool {
-        !sessionSettingsOpen && !session.textMessage.isOpen && sheet == nil && alert == nil
-            && legacyInstallQuestion == nil && !shareSheetUp && !askingToTurnOffHeatLimit
+        !overlayBlocksGuest && !session.iosKeyboardActive
     }
     /// An Android application captured the pointer and the guest should have
     /// the pointer lock; the scene's root asks iOS for it.
@@ -2827,6 +2838,12 @@ final class AppModel {
     func setPointerAsTouch(_ on: Bool) {
         pointerAsTouch = on
         driver?.setPointerAsTouch(on)
+    }
+
+    /// Settings' "Use iOS keyboard".
+    func setIosKeyboard(_ on: Bool) {
+        iosKeyboard = on
+        driver?.setIosKeyboard(on)
     }
 
     /// The Haptics switch as the screens show it: the guest's choice, which

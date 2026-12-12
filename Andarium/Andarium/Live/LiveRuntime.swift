@@ -255,6 +255,8 @@ final class LiveRuntime: RuntimeDriver {
                 title: String(localized: "Display rotation unavailable"),
                 message: String(localized: "Close and reopen Andarium to try again."))
         })
+    /// Bridges Android's on-screen text inputs to the native iOS keyboard over ADB.
+    let iosKeyboard = IosKeyboardBridge()
     var normalRun = false
     /// The device body's turn last given to the camera in this run
     /// (`updateCameraRotation`).
@@ -468,6 +470,21 @@ final class LiveRuntime: RuntimeDriver {
         }
         model.hapticsAvailable = hapticsAvailable
         self.keyboardMouse.setPointerAsTouch(model.pointerAsTouch)
+        self.iosKeyboard.activeDidChange = { [weak self] active in
+            self?.model?.session.iosKeyboardActive = active
+        }
+        self.iosKeyboard.statusDidChange = { [weak self] status in
+            self?.model?.session.iosKeyboardStatus = status
+        }
+        self.iosKeyboard.guestDisplayMetrics = { [weak self] in
+            guard let self, let view = self.view, let geometry = self.geometry else { return nil }
+            let frameInWindow = view.convert(view.bounds, to: nil)
+            return (frameInWindow, GuestInputCoordinateSpace.boundedDisplaySize(geometry.pixelSize))
+        }
+        self.iosKeyboard.adbContext = { [weak self] in
+            guard let self, let identity = self.adbIdentity else { return nil }
+            return (identity, self.clock)
+        }
         observeLifecycle()
         observeRotationPolicy()
         observeOverlay()
@@ -887,6 +904,7 @@ final class LiveRuntime: RuntimeDriver {
         updateBluetooth()
         inputRunReady = false
         updateKeyboardMouse()
+        updateIosKeyboard()
         #if ANDARIUM_BLUETOOTH
         // iOS may have changed the access since Home read it: the start asks for what it allows at this moment.
         model?.bluetooth?.refresh()
@@ -1494,6 +1512,7 @@ final class LiveRuntime: RuntimeDriver {
             updateThermal()
             updateGuestRotation()
             updateSpaceWatch()
+            updateIosKeyboard()
             // An update counts as applied once its start has booted, whatever
             // happens to the application after that.
             do { try storage.bootCompleted() } catch { print("Andarium: the guest's record was not updated: \(error.localizedDescription)") }
@@ -1559,6 +1578,7 @@ final class LiveRuntime: RuntimeDriver {
         updateThermal()
         updateGuestRotation()
         updateSpaceWatch()
+        updateIosKeyboard()
         switch model.phase {
         case .running, .booting:
             bootStartedAt = Date()
@@ -1590,6 +1610,7 @@ final class LiveRuntime: RuntimeDriver {
         updateGuestRotation()
         updateSpaceWatch()
         updateThermal()
+        updateIosKeyboard()
         thermalMonitor.stop()
         // A run that has ended holds nothing: the hold goes with the grant.
         runHasHighRefresh = false
@@ -1705,6 +1726,7 @@ final class LiveRuntime: RuntimeDriver {
         updateLocation()
         updateBluetooth()
         updateKeyboardMouse()
+        updateIosKeyboard()
     }
 
     /// Tells the camera the turn of the device body: where the host owns the
@@ -1787,13 +1809,34 @@ final class LiveRuntime: RuntimeDriver {
         guard let model else { return }
         withObservationTracking {
             _ = model.guestHasKeys
+            _ = model.overlayBlocksGuest
         } onChange: {
             Task { @MainActor in
-                guard self.model != nil else { return }
+                guard let model = self.model else { return }
+                if model.overlayBlocksGuest {
+                    self.iosKeyboard.dismissForOverlay()
+                }
                 self.updateKeyboardMouse()
+                self.updateIosKeyboard()
                 self.observeOverlay()
             }
         }
+    }
+
+    private func updateIosKeyboard() {
+        let enabled = model?.iosKeyboard ?? false
+        let blocked = model?.overlayBlocksGuest ?? false
+        iosKeyboard.update(
+            enabled: enabled,
+            running: normalRun,
+            booted: reachedBootCompleted && !androidIsGoingDown,
+            foreground: active && !holdsGuestStill,
+            overlayBlocking: blocked
+        )
+    }
+
+    func setIosKeyboard(_ on: Bool) {
+        updateIosKeyboard()
     }
 
     func setPointerAsTouch(_ on: Bool) {

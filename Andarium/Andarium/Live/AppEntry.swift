@@ -178,6 +178,9 @@ struct AppEntry {
         let pointer = PointerPreference().launch(automated: !launch.isEmpty)
         model.pointerAsTouch = pointer.isOn
         model.pointerAsTouchDecidedByLaunch = !pointer.keepsChanges
+        let iosKeyboard = IosKeyboardPreference().launch(automated: !launch.isEmpty)
+        model.iosKeyboard = iosKeyboard.isOn
+        model.iosKeyboardDecidedByLaunch = !iosKeyboard.keepsChanges
         // How far the closed side keys fade is the person's last choice, unless
         // the launch is a harness's: its keys stay opaque and keep nothing.
         let keys = Self.sideKeysLaunch(overrides: launch, environment: environment)
@@ -325,6 +328,8 @@ struct AppEntry {
         model.screenAreaDecidedByLaunch = !area.keepsChanges
         model.pointerAsTouch = PointerPreference().launch(automated: true).isOn
         model.pointerAsTouchDecidedByLaunch = true
+        model.iosKeyboard = IosKeyboardPreference().launch(automated: true).isOn
+        model.iosKeyboardDecidedByLaunch = true
         let heat = HeatLimitPreference().launch(automated: true, stated: HeatLimitLaunch.stated(in: environment))
         model.heatLimitOn = heat.isOn
         model.heatLimitDecidedByLaunch = true

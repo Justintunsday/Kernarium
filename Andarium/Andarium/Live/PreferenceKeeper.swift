@@ -33,6 +33,7 @@ final class PreferenceKeeper {
         if let options = model.displayOptionsToKeep { DisplayOptionsStore.save(options, to: defaults) }
         if let on = model.showStatsToKeep { StatsPreference(defaults: defaults).keep(on) }
         if let on = model.pointerAsTouchToKeep { PointerPreference(defaults: defaults).keep(on) }
+        if let on = model.iosKeyboardToKeep { IosKeyboardPreference(defaults: defaults).keep(on) }
         // Only a choice is written: what nobody chose stays unstored, so that the
         // default reaches it.
         let keys = SideKeysPreference(defaults: defaults)
@@ -50,6 +51,7 @@ final class PreferenceKeeper {
         withObservationTracking {
             _ = model.sideKeysIdleOpacityToKeep
             _ = (model.displayOptionsToKeep, model.showStatsToKeep, model.pointerAsTouchToKeep, model.heatLimitToKeep)
+            _ = model.iosKeyboardToKeep
             _ = model.highRefreshToKeep
             _ = model.screenAreaToKeep
         } onChange: { [weak self] in

@@ -29,6 +29,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Build Andarium iOS Keyboard bridge IME APK
+        run: bash tools/andarium-ime/build.sh .build/andarium-ime/AndariumIme.apk
+
       - name: Prepare a Zstandard-capable EROFS reader
         run: |
           sudo apt-get update
@@ -72,6 +75,13 @@ jobs:
         with:
           name: Andarium-UMLAOT20
           path: ${{ env.AOT_DIR }}
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Andarium-IME-APK
+          path: .build/andarium-ime/AndariumIme.apk
           if-no-files-found: error
           retention-days: 3
 
@@ -221,6 +231,11 @@ jobs:
           name: Andarium-UMLAOT20
           path: ${{ env.AOT_DIR }}
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: Andarium-IME-APK
+          path: .build/andarium-ime
+
       - name: Package the Android runtime and stage the matching system
         run: |
           python3 tools/aot/release_artifact.py verify --artifact "$AOT_DIR" --release "$ANDROID_RELEASE"
@@ -248,6 +263,7 @@ jobs:
           cmp Andarium/Andarium/Shared/Acknowledgements.json "$app/Acknowledgements.json"
           cmp .build/kernarium-xcframeworks/UmlArm64Aot.xcframework/ios-arm64/UmlArm64Aot.framework/UmlArm64Aot \
             "$app/Frameworks/UmlArm64Aot.framework/UmlArm64Aot"
+          cmp .build/andarium-ime/AndariumIme.apk "$app/AndariumIme.apk"
           mkdir Payload
           mv "$app" Payload/
           zip -qry Andarium-tlb-fold.ipa Payload

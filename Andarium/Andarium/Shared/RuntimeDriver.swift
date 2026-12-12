@@ -184,6 +184,9 @@ protocol RuntimeDriver: AnyObject, OldAppsSource, AndroidAppsSource {
     /// Settings' "Use the pointer as touch" changed: the guest has no mouse
     /// while it is on.
     func setPointerAsTouch(_ on: Bool)
+    /// Settings' "Use iOS keyboard" changed: on, Android's on-screen keyboard
+    /// is replaced by the native iOS keyboard via the bridge IME.
+    func setIosKeyboard(_ on: Bool)
     /// The scene's pointer lock was granted or released.
     func pointerLockDidChange(_ locked: Bool)
     /// The scene's geometry changed, which may include its interface
@@ -348,6 +351,7 @@ extension RuntimeDriver {
     func setNetworkNotice(_ denial: NetworkDenial?) {}
     /// A driver with no thermal session tells Android nothing either way.
     func setHeatLimit(_ on: Bool) {}
+    func setIosKeyboard(_ on: Bool) {}
     func backgroundModeChanged() {}
     /// A driver with no release to read has no root to offer.
     var rootRelease: RootRelease? { nil }

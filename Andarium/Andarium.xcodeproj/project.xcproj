@@ -176,6 +176,18 @@
           "script": "\"$SRCROOT/../Kernarium/scripts/embed-device-framework.sh\" --optional \"$SRCROOT/../.build/kernarium-xcframeworks/UmlArm64Aot.xcframework\"\n",
         }, {
           "kind": "script",
+          "name": "Embed AndariumIme (when built)",
+          "run-on-every-build": true,
+          "shell": "/bin/sh",
+          "script": [
+            "apk=\"$SRCROOT/../.build/andarium-ime/AndariumIme.apk\"",
+            "if [ -f \"$apk\" ]; then",
+            "  cp -f \"$apk\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AndariumIme.apk\"",
+            "fi",
+            "",
+          ],
+        }, {
+          "kind": "script",
           "name": "Check embedded artifacts",
           "run-on-every-build": true,
           "shell": "/bin/sh",
