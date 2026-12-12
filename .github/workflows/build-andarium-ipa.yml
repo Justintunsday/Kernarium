@@ -129,7 +129,9 @@ jobs:
           command -v ninja >/dev/null || brew install ninja
           if [[ "$CACHE_HIT" != true ]]; then
             command -v pkg-config >/dev/null || brew install pkgconf
-            command -v autoreconf >/dev/null || brew install autoconf automake libtool
+            command -v autoreconf >/dev/null || brew install autoconf
+            command -v aclocal >/dev/null || brew install automake
+            command -v glibtoolize >/dev/null || brew install libtool
             python3 -m venv .build/gpu-tools-venv
             .build/gpu-tools-venv/bin/python -m pip install meson mako PyYAML packaging
             xcrun --sdk iphoneos metal -v || xcodebuild -downloadComponent MetalToolchain
