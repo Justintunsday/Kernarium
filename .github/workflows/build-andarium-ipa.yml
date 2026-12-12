@@ -27,7 +27,26 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.13'
+
+      - name: Ensure python3 liblzma supports xz ARM64 filter
+        run: |
+          # Verify that python3's liblzma decodes Magisk's xz streams (which use the ARM64 BCJ filter).
+          check_lzma() {
+            "$1" -c 'import lzma; d = lzma.compress(b"\x00" * 64, filters=[{"id": getattr(lzma, "FILTER_ARM64", 0x0A)}, {"id": lzma.FILTER_LZMA2}]); assert lzma.decompress(d) == b"\x00" * 64' 2>/dev/null
+          }
+          if ! check_lzma python3; then
+            for cand in /usr/local/bin/python3 /usr/local/bin/python3.13 /usr/local/bin/python3.12 /opt/homebrew/bin/python3 /usr/bin/python3; do
+              if [ -x "$cand" ] && check_lzma "$cand"; then
+                echo "$(dirname "$cand")" >> "$GITHUB_PATH"
+                export PATH="$(dirname "$cand"):$PATH"
+                break
+              fi
+            done
+          fi
+          which python3
+          python3 --version
+          check_lzma python3
 
       - name: Prepare a Zstandard-capable EROFS reader
         run: |
@@ -85,7 +104,26 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.13'
+
+      - name: Ensure python3 liblzma supports xz ARM64 filter
+        run: |
+          # Verify that python3's liblzma decodes Magisk's xz streams (which use the ARM64 BCJ filter).
+          check_lzma() {
+            "$1" -c 'import lzma; d = lzma.compress(b"\x00" * 64, filters=[{"id": getattr(lzma, "FILTER_ARM64", 0x0A)}, {"id": lzma.FILTER_LZMA2}]); assert lzma.decompress(d) == b"\x00" * 64' 2>/dev/null
+          }
+          if ! check_lzma python3; then
+            for cand in /usr/local/bin/python3 /usr/local/bin/python3.13 /usr/local/bin/python3.12 /opt/homebrew/bin/python3 /usr/bin/python3; do
+              if [ -x "$cand" ] && check_lzma "$cand"; then
+                echo "$(dirname "$cand")" >> "$GITHUB_PATH"
+                export PATH="$(dirname "$cand"):$PATH"
+                break
+              fi
+            done
+          fi
+          which python3
+          python3 --version
+          check_lzma python3
 
       - name: Select the latest installed Xcode 26 or newer
         id: xcode
