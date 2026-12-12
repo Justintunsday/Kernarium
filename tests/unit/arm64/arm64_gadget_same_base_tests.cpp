@@ -823,6 +823,12 @@ void check(Memory &memory, const Case &item)
 		{"a follower that loads its own base", C{op(ldr_x, 1, 2, 0),
 			op(ldr_x, 2, 2, 8), op(ldr_x, 3, 2, 16)},
 			{{2, base_x2}}, all_written, 1, 1, Ends::either},
+		{"a trailing pre-index writeback follower", C{op(ldr_x, 1, 2, 0),
+			ldr_pre(5, 2, 16), op(ldr_x, 3, 2, 8)},
+			{}, all_written, 1, 1},
+		{"a trailing post-index writeback follower", C{op(ldr_x, 1, 2, 0),
+			ldr_post(5, 2, 8), op(ldr_x, 3, 2, 8)},
+			{}, all_written, 1, 1},
 	};
 }
 
@@ -840,8 +846,10 @@ void check(Memory &memory, const Case &item)
 	};
 	const std::vector<Writer> writers{
 		{"a W write", C{add_w(2, 2, 8)}},
-		{"writeback through the base", C{ldr_pre(5, 2, 16)}},
-		{"post-index through the base", C{ldr_post(5, 2, 8)}},
+		{"store pre-index writeback through the base",
+			C{0xf800'0c00U | ((16U & 0x1ffU) << 12) | (2U << 5) | 5U}},
+		{"store post-index writeback through the base",
+			C{0xf800'0400U | ((8U & 0x1ffU) << 12) | (2U << 5) | 5U}},
 		{"a load into the base", C{op(ldr_x, 2, 6, 0)}},
 		{"a word load into the base", C{op(ldr_w, 2, 6, 0)}},
 		{"an unscaled load into the base", C{op(ldur_x, 2, 6, -8)}},

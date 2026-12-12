@@ -720,7 +720,14 @@ struct MetalPresentationState final :
                         contentGeneration, presentationGeneration);
                     return DrawResult::done;
                 }
-                pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+                const bool fillsDrawable = drawSource &&
+                    viewport.originX <= 0.0 && viewport.originY <= 0.0 &&
+                    viewport.originX + viewport.width >=
+                        static_cast<double>(drawable.texture.width) &&
+                    viewport.originY + viewport.height >=
+                        static_cast<double>(drawable.texture.height);
+                pass.colorAttachments[0].loadAction = fillsDrawable ?
+                    MTLLoadActionDontCare : MTLLoadActionClear;
                 pass.colorAttachments[0].clearColor = clearColor;
                 id<MTLRenderCommandEncoder> encoder =
                     [buffer renderCommandEncoderWithDescriptor:pass];

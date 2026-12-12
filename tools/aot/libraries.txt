@@ -96,5 +96,12 @@ library /system/lib64/libaudiohal@aidl.so
 library /system/lib64/libGLESv2.so
 library /system/lib64/libGLESv3.so
 library /system/lib64/libvulkan.so
+library /system/lib64/libsync.so
+library /system/lib64/libnativewindow.so
+library /system/lib64/libgralloctypes.so
+library /system/lib64/libjpeg.so
+library /system/lib64/libpng.so
+library /system/lib64/libyuv.so
+library /system/lib64/libmediandk.so
 
 boot /system/framework/arm64/boot*.oat

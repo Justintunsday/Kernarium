@@ -461,7 +461,31 @@ sb_narrow_store store8_unsigned_fast, strb, 1
 sb_narrow_store store16_unsigned_fast, strh, 2
 .purgem sb_narrow_store
 
-/* Unscaled transfers through a GPR base (signed displacement). */
+/* Follower-only non-SP scalar writeback (post-index and pre-index). Reuses
+ * the leader's translation on a same-page hit and updates Rn in CpuState with
+ * its architectural signed imm9 delta (preserving any top-byte tag). Misses
+ * and crossings rewind to the established entry. */
+.macro sb_wb_follower name, established, load, bytes, instruction, host_register, zero
+gadget sb_follow_\name
+	ldr x8, [_stream], #8
+	sb_room \bytes, 1, Lsb_cold_\name
+	and x19, x8, #0xffff
+	ubfx x20, x8, #16, #16
+	sbfx x21, x8, #32, #16
+	.if \load
+	sb_access_scalar_load x25, 0, 0, \instruction, \host_register, \zero
+	.else
+	sb_access_scalar_store x25, 0, 0, \instruction, \host_register, \zero
+	.endif
+	ldr x24, [_vcpu, x20]
+	add x23, x24, x21
+	str x23, [_vcpu, x20]
+	next_gadget
+	sb_rewind \name, \established
+.endm
+
+/* Unscaled transfers through a GPR base (signed displacement), plus trailing
+ * post-index and pre-index writeback followers. */
 .macro sb_unscaled name, load, instruction, host_register, bytes
 	.if \load
 	sb_single scalar_other_\name\()_offset_r, scalar_other_\name\()_offset_r, 1, \bytes, 0, 0, 1, scalar_load, \instruction, \host_register, 0
@@ -470,6 +494,10 @@ sb_narrow_store store16_unsigned_fast, strh, 2
 	sb_single scalar_other_\name\()_offset_r, scalar_other_\name\()_offset_r, 0, \bytes, 0, 0, 1, scalar_store, \instruction, \host_register, 0
 	sb_single scalar_other_\name\()_offset_z, scalar_other_\name\()_offset_z, 0, \bytes, 0, 0, 1, scalar_store, \instruction, \host_register, 1
 	.endif
+	sb_wb_follower scalar_other_\name\()_post_r, scalar_other_\name\()_post_r, \load, \bytes, \instruction, \host_register, 0
+	sb_wb_follower scalar_other_\name\()_post_z, scalar_other_\name\()_post_z, \load, \bytes, \instruction, \host_register, 1
+	sb_wb_follower scalar_other_\name\()_pre_r, scalar_other_\name\()_pre_r, \load, \bytes, \instruction, \host_register, 0
+	sb_wb_follower scalar_other_\name\()_pre_z, scalar_other_\name\()_pre_z, \load, \bytes, \instruction, \host_register, 1
 .endm
 sb_unscaled store8, 0, strb, w, 1
 sb_unscaled load8u, 1, ldrb, w, 1
@@ -628,6 +656,10 @@ sb_inplace_rows load64, load64_unsigned_inplace, 1, 1
 .macro sb_unscaled_row name
 	sb_row scalar_other_\name\()_offset_r, 2, 1, sb_lead_scalar_other_\name\()_offset_r, 0, 0, 0, sb_follow_scalar_other_\name\()_offset_r
 	sb_row scalar_other_\name\()_offset_z, 2, 1, sb_lead_scalar_other_\name\()_offset_z, 0, 0, 0, sb_follow_scalar_other_\name\()_offset_z
+	sb_row scalar_other_\name\()_post_r, 2, 1, 0, 0, 0, 0, sb_follow_scalar_other_\name\()_post_r
+	sb_row scalar_other_\name\()_post_z, 2, 1, 0, 0, 0, 0, sb_follow_scalar_other_\name\()_post_z
+	sb_row scalar_other_\name\()_pre_r, 2, 1, 0, 0, 0, 0, sb_follow_scalar_other_\name\()_pre_r
+	sb_row scalar_other_\name\()_pre_z, 2, 1, 0, 0, 0, 0, sb_follow_scalar_other_\name\()_pre_z
 .endm
 .irp name, store8, load8u, load8sx, load8sw, store16, load16u, load16sx, load16sw, store32, load32u, load32sx, store64, load64u
 	sb_unscaled_row \name
@@ -678,6 +710,7 @@ CSYM(uml_arm64_gadget_same_base_rows_end):
 .purgem sb_ptr
 .purgem sb_pair
 .purgem sb_single
+.purgem sb_wb_follower
 .purgem sb_inplace
 .purgem sb_inplace_shared
 .purgem sb_access_vpair_store
@@ -689,6 +722,7 @@ CSYM(uml_arm64_gadget_same_base_rows_end):
 .purgem sb_access_scalar_store
 .purgem sb_access_scalar_load
 .purgem sb_translate
-.purgem sb_single_address
+.purgem sb_single
+.purgem sb_wb_follower_address
 .purgem sb_rewind
 .purgem sb_room

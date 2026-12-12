@@ -80,9 +80,10 @@ struct Access final {
 		const bool unsigned_offset = (w & 0x0100'0000U) != 0;
 		const unsigned opc = (w >> 22) & 3U;
 		const unsigned mode = (w >> 10) & 3U;
-		if (!unsigned_offset && (mode == 1U || mode == 3U ||
-					 (vector && mode == 2U)))
-			return std::nullopt; /* post-, pre-index */
+		const bool writeback = !unsigned_offset && (mode == 1U || mode == 3U);
+		if (!unsigned_offset && ((vector && (writeback || mode == 2U)) ||
+					 (writeback && rn == 31U)))
+			return std::nullopt;
 		unsigned scale = size;
 		bool load = false;
 		unsigned family = unscaled;
@@ -98,15 +99,19 @@ struct Access final {
 			if ((size == 3U && opc >= 2U) || (size == 2U && opc == 3U))
 				return std::nullopt; /* PRFM, unallocated */
 			load = opc != 0U;
+			if (writeback && load && rt == rn)
+				return std::nullopt; /* suppressed or unpredictable */
 			if (unsigned_offset)
 				family = size >= 2U && opc <= 1U ? inplace : narrow;
 		}
 		Access access{rn, load, 0, 0, family};
 		access.offset = unsigned_offset ?
 			static_cast<std::int64_t>(((w >> 10) & 0xfffU) << scale) :
-			sign_extend((w >> 12) & 0x1ffU, 9);
+			(mode == 1U ? 0 : sign_extend((w >> 12) & 0x1ffU, 9));
 		if (load && !vector && rt != 31U)
 			access.written = bit(rt);
+		if (writeback)
+			access.written |= bit(rn);
 		return access;
 	}
 	if ((w & 0x3a00'0000U) == 0x2800'0000U) {
