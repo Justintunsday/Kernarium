@@ -4,10 +4,10 @@
 # (aapt2, javac, d8, zipalign, apksigner) with zero Gradle downloads.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 RAW_OUT="${1:-$ROOT/../../.build/andarium-ime/AndariumIme.apk}"
 mkdir -p "$(dirname "$RAW_OUT")"
-OUT_DIR="$(cd "$(dirname "$RAW_OUT")" && pwd)"
+OUT_DIR="$(CDPATH= cd -- "$(dirname "$RAW_OUT")" && pwd)"
 OUT_APK="$OUT_DIR/$(basename "$RAW_OUT")"
 WORK="$OUT_DIR/work"
 rm -rf "$WORK"
@@ -64,7 +64,7 @@ javac \
     $(find "$WORK/classes" -name '*.class')
 
 cp "$WORK/unaligned.apk" "$WORK/with-dex.apk"
-(cd "$WORK/dex" && zip -q -u "$WORK/with-dex.apk" classes.dex)
+(CDPATH= cd -- "$WORK/dex" && zip -q -u "$WORK/with-dex.apk" classes.dex)
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK/with-dex.apk" "$WORK/aligned.apk"
 
