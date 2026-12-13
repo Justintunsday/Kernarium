@@ -115,6 +115,37 @@ extension AppModel {
         return true
     }
 
+    /// Refreshes the Android app list and icons for the native iOS App Picker,
+    /// working on both iOS 26 and iOS 27+.
+    @discardableResult
+    func refreshAndroidAppsForPicker() async -> Bool {
+        let state = androidApps
+        guard canReachAndroidAppsTool, !state.unavailable,
+              let tool = androidAppsSource?.androidAppsTool
+        else { return false }
+        if let running = state.inFlight {
+            _ = await running.value
+            return true
+        }
+        let run = session
+        let flat = FlatteningAppsTool(base: OneListingAtATimeTool(base: tool, lane: state.listingLane))
+        let store = state.store
+        let token = state.begin()
+        let task = Task.detached {
+            await AndroidAppRefresh.run(tool: flat, store: store, forAnOpen: false) { catalog, left in
+                Task { @MainActor in
+                    if state.owns(token) { state.progressed(catalog, iconsLeft: left) }
+                }
+            }
+        }
+        state.inFlight = task
+        let result = await task.value
+        guard session === run, state.owns(token), state.inFlight == task else { return true }
+        state.inFlight = nil
+        state.finished(result)
+        return true
+    }
+
     /// The pause for space ended: a refresh that a change owed and the pause
     /// kept from being made is made now, unless one under way will make it.
     private func listTheChangeOwed() {
@@ -271,6 +302,7 @@ extension AppModel {
         // What covers Android goes: the app opens where the person looks.
         if case .running = phase {
             sessionSettingsOpen = false
+            appPickerOpen = false
             session.sideKeysOpen = false
         }
         let effect = state.open.request(component, label: name, in: androidAppOpenSituation, now: Date())

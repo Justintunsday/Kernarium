@@ -1232,11 +1232,16 @@ final class AppModel {
     /// Settings is open over the session. A sheet has the keys, so the guest
     /// does not hold the keyboard focus meanwhile.
     var sessionSettingsOpen = false
+    /// Native iOS Android App Picker sheet is open instead of Android's desktop.
+    var appPickerOpen = false
+    /// Open the native iOS App Picker on boot and Home press instead of entering
+    /// the Android Launcher desktop.
+    var useAppPickerInsteadOfHome = true
     /// The share sheet of a bug report is up over the session.
     var shareSheetUp = false
     /// True while a sheet, alert, Settings, or the text message bar covers the guest.
     var overlayBlocksGuest: Bool {
-        sessionSettingsOpen || session.textMessage.isOpen || sheet != nil || alert != nil
+        sessionSettingsOpen || appPickerOpen || session.textMessage.isOpen || sheet != nil || alert != nil
             || legacyInstallQuestion != nil || shareSheetUp || askingToTurnOffHeatLimit
     }
     /// The guest has the hardware keys unless something is over it that needs
