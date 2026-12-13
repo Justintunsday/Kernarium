@@ -214,6 +214,11 @@ extern const RcpcStoreGadgets rcpc_store_gadgets;
 	bool wide, unsigned int condition, bool linked) noexcept;
 [[nodiscard]] Gadget test_immediate_branch_inline_gadget(
 	bool wide, unsigned int condition) noexcept;
+/* Fused guest SUBS Rd, Rd, #imm + B.EQ/B.NE (countdown loops). */
+[[nodiscard]] Gadget subs_immediate_inplace_branch_gadget(
+	bool wide, unsigned int condition, bool linked) noexcept;
+[[nodiscard]] Gadget subs_immediate_inplace_branch_inline_gadget(
+	bool wide, unsigned int condition) noexcept;
 [[nodiscard]] Gadget compare_branch_gadget(bool, bool, bool) noexcept;
 [[nodiscard]] Gadget test_bit_branch_gadget(bool, bool) noexcept;
 [[nodiscard]] Gadget mops_gadget(unsigned int, unsigned int, bool) noexcept;

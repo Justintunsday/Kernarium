@@ -123,6 +123,28 @@ DecodeResult decode_data_processing(DecodeContext &context)
 					operand, 40);
 			}
 		}
+		/* Guest SUBS Rd, Rd, #imm followed by B.EQ or B.NE (countdown loops):
+		 * remove the dispatch and `msr nzcv, x27` reload on each iteration. */
+		if (set_flags && subtract && destination == source &&
+		    destination != 31U && !context.following.empty() &&
+		    (context.following.front() & 0xff00'0010U) == 0x5400'0000U) {
+			const auto branch = context.following.front();
+			const unsigned condition = branch & 15U;
+			if (const auto fused = subs_immediate_inplace_branch_gadget(
+				    wide, condition, resolve_link != nullptr);
+			    fused != nullptr) {
+				const auto fused_operand =
+					static_cast<std::uintptr_t>(
+						destination * sizeof(std::uint64_t)) |
+					(immediate << 16);
+				return emit_fused_compare_branch(
+					context, branch, fused,
+					resolve_link ?
+					subs_immediate_inplace_branch_inline_gadget(
+						wide, condition) : nullptr,
+					fused_operand, 40);
+			}
+		}
 		/* Rd == Rn and neither is the SP/XZR encoding: the entry can
 		 * name one CpuState displacement for both accesses. The operand
 		 * word is unchanged, so the two now-dead register fields cost

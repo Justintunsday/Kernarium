@@ -128,6 +128,46 @@ gadget test_immediate_branch_\width\()_\name\()_inline
 	test_branch_inline_tail \condition
 .endm
 
+.macro subs_immediate_inplace_branch bits64, width, name, condition, linked
+	.if \linked
+gadget subs_immediate_inplace_branch_\width\()_\name\()_linked
+	.else
+gadget subs_immediate_inplace_branch_\width\()_\name
+	.endif
+	ldr x8, [_stream], #8
+	ldr x19, [_stream], #8
+	ldr x20, [_stream]
+	and x10, x8, #0xffff
+	ldr x15, [_vcpu, x10]
+	ubfx x11, x8, #16, #24
+	.if \bits64
+	subs x15, x15, x11
+	.else
+	subs w15, w15, w11
+	.endif
+	str x15, [_vcpu, x10]
+	mrs x27, nzcv
+	test_branch_select \linked, \condition
+.endm
+
+.macro subs_immediate_inplace_branch_inline bits64, width, name, condition
+gadget subs_immediate_inplace_branch_\width\()_\name\()_inline
+	ldr x8, [_stream], #8
+	ldr x19, [_stream], #8
+	lsr x20, x8, #40
+	and x10, x8, #0xffff
+	ldr x15, [_vcpu, x10]
+	ubfx x11, x8, #16, #24
+	.if \bits64
+	subs x15, x15, x11
+	.else
+	subs w15, w15, w11
+	.endif
+	str x15, [_vcpu, x10]
+	mrs x27, nzcv
+	test_branch_inline_tail \condition
+.endm
+
 .macro test_branch_pair name, condition
 test_register_branch 1, x, \name, \condition, 0
 test_register_branch 0, w, \name, \condition, 0
@@ -141,12 +181,20 @@ test_immediate_branch 1, x, \name, \condition, 1
 test_immediate_branch 0, w, \name, \condition, 1
 test_immediate_branch_inline 1, x, \name, \condition
 test_immediate_branch_inline 0, w, \name, \condition
+subs_immediate_inplace_branch 1, x, \name, \condition, 0
+subs_immediate_inplace_branch 0, w, \name, \condition, 0
+subs_immediate_inplace_branch 1, x, \name, \condition, 1
+subs_immediate_inplace_branch 0, w, \name, \condition, 1
+subs_immediate_inplace_branch_inline 1, x, \name, \condition
+subs_immediate_inplace_branch_inline 0, w, \name, \condition
 .endm
 
 test_branch_pair eq, eq
 test_branch_pair ne, ne
 
 .purgem test_branch_pair
+.purgem subs_immediate_inplace_branch_inline
+.purgem subs_immediate_inplace_branch
 .purgem test_immediate_branch_inline
 .purgem test_immediate_branch
 .purgem test_register_branch_inline

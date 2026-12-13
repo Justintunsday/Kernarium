@@ -462,6 +462,36 @@ void fused_test_branch_pairs(std::int64_t displacement)
 						(2ULL << 48)) &&
 					imm_iwords[2] == cells.word(target),
 				"linked TST immediate + B.EQ/B.NE inline fields changed");
+
+			/* SUBS Rd, Rd, #1 + B.EQ/B.NE (in-place countdown loop). */
+			const std::uint32_t subs_inplace =
+				(wide ? 0xf100'0400U : 0x7100'0400U) | (3U << 5) | 3U;
+			const auto subs_unlinked = build(
+				{subs_inplace, branch, nop}, nullptr);
+			const auto subs_words = subs_unlinked.program.words();
+			require(subs_unlinked.complete && subs_words.size() == 4U &&
+					subs_unlinked.program.instruction_count() == 2U &&
+					subs_words[0] == entry(selection::
+						subs_immediate_inplace_branch_gadget(
+							wide, condition, false)) &&
+					subs_words[1] == (static_cast<std::uintptr_t>(3U * 8U) |
+						(static_cast<std::uintptr_t>(1U) << 16)) &&
+					subs_words[2] == target && subs_words[3] == fallthrough,
+				"unlinked SUBS Rd,Rd,#imm + B.EQ/B.NE fields changed");
+
+			const auto subs_inline = build(
+				{subs_inplace, branch, nop, nop}, &cells);
+			const auto subs_iwords = subs_inline.program.words();
+			require(subs_inline.complete &&
+					subs_inline.program.instruction_count() == 4U &&
+					subs_iwords[0] == entry(selection::
+						subs_immediate_inplace_branch_inline_gadget(
+							wide, condition)) &&
+					subs_iwords[1] == (static_cast<std::uintptr_t>(3U * 8U) |
+						(static_cast<std::uintptr_t>(1U) << 16) |
+						(2ULL << 40)) &&
+					subs_iwords[2] == cells.word(target),
+				"linked SUBS Rd,Rd,#imm + B.EQ/B.NE inline fields changed");
 		}
 }
 

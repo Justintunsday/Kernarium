@@ -2147,6 +2147,10 @@ UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, x, eq)
 UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, w, eq)
 UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, x, ne)
 UML_DECLARE_FUSED_TEST_BRANCH(test_immediate, w, ne)
+UML_DECLARE_FUSED_TEST_BRANCH(subs_immediate_inplace, x, eq)
+UML_DECLARE_FUSED_TEST_BRANCH(subs_immediate_inplace, w, eq)
+UML_DECLARE_FUSED_TEST_BRANCH(subs_immediate_inplace, x, ne)
+UML_DECLARE_FUSED_TEST_BRANCH(subs_immediate_inplace, w, ne)
 #undef UML_DECLARE_FUSED_TEST_BRANCH
 void uml_arm64_gadget_link_exit();
 }
