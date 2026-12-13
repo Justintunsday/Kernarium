@@ -10,6 +10,12 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
+#if __has_include(<MetalFX/MetalFX.h>) && !TARGET_OS_SIMULATOR
+#import <MetalFX/MetalFX.h>
+#define UML_GPU_HAS_METALFX 1
+#else
+#define UML_GPU_HAS_METALFX 0
+#endif
 
 #include <algorithm>
 #include <array>
@@ -720,6 +726,27 @@ struct MetalPresentationState final :
                         contentGeneration, presentationGeneration);
                     return DrawResult::done;
                 }
+                id<MTLTexture> presentedTexture = sourceTexture;
+                ScanoutSampling presentedSampling =
+                    activeSampling ? *activeSampling : ScanoutSampling {};
+#if UML_GPU_HAS_METALFX
+                if (drawSource && activeSampling) {
+                    const bool quarterTurn =
+                        activeRotation == DisplayRotation::clockwise90 ||
+                        activeRotation == DisplayRotation::clockwise270;
+                    const auto targetW = static_cast<std::uint32_t>(
+                        std::llround(quarterTurn ? viewport.height : viewport.width));
+                    const auto targetH = static_cast<std::uint32_t>(
+                        std::llround(quarterTurn ? viewport.width : viewport.height));
+                    presentedTexture = maybeUpscaleWithMetalFX(
+                        buffer,
+                        sourceTexture,
+                        *activeSampling,
+                        targetW,
+                        targetH,
+                        presentedSampling);
+                }
+#endif
                 const bool fillsDrawable = drawSource &&
                     viewport.originX <= 0.0 && viewport.originY <= 0.0 &&
                     viewport.originX + viewport.width >=
@@ -739,9 +766,9 @@ struct MetalPresentationState final :
                 if (drawSource) {
                     encodeScanoutPass(
                         encoder,
-                        pipelines.forTexture(sourceTexture),
-                        sourceTexture,
-                        *activeSampling,
+                        pipelines.forTexture(presentedTexture),
+                        presentedTexture,
+                        presentedSampling,
                         activeRotation,
                         viewport);
                 }
@@ -913,10 +940,109 @@ struct MetalPresentationState final :
 #endif
     }
 
+#if UML_GPU_HAS_METALFX
+    /* Spatial upscaling via Apple MetalFX when the guest scanout is smaller
+     * than the output viewport. 1:1 native resolution and downscaling skip
+     * MetalFX with zero overhead; unsupported devices or incompatible textures
+     * fall back to the existing bilinear scanout path. */
+    [[nodiscard]] id<MTLTexture> maybeUpscaleWithMetalFX(
+        id<MTLCommandBuffer> buffer,
+        id<MTLTexture> source,
+        const ScanoutSampling& sampling,
+        std::uint32_t targetW,
+        std::uint32_t targetH,
+        ScanoutSampling& outSampling) noexcept
+    {
+        if (source == nil || targetW == 0 || targetH == 0)
+            return source;
+        const auto srcW = static_cast<std::uint32_t>(source.width);
+        const auto srcH = static_cast<std::uint32_t>(source.height);
+        if (srcW != sampling.content.width || srcH != sampling.content.height)
+            return source;
+        if (targetW < srcW || targetH < srcH ||
+            (targetW == srcW && targetH == srcH)) {
+            return source;
+        }
+        if (@available(iOS 16.0, macOS 13.0, *)) {
+            if ([MTLFXSpatialScalerDescriptor class] == nil ||
+                ![MTLFXSpatialScalerDescriptor supportsDevice:device]) {
+                return source;
+            }
+            const MTLPixelFormat format = source.pixelFormat;
+            if (spatialScaler == nil ||
+                spatialOutputTexture == nil ||
+                spatialInputWidth != srcW ||
+                spatialInputHeight != srcH ||
+                spatialOutputWidth != targetW ||
+                spatialOutputHeight != targetH ||
+                spatialInputFormat != format) {
+                spatialScaler = nil;
+                spatialOutputTexture = nil;
+                MTLFXSpatialScalerDescriptor* desc =
+                    [[MTLFXSpatialScalerDescriptor alloc] init];
+                desc.inputWidth = srcW;
+                desc.inputHeight = srcH;
+                desc.outputWidth = targetW;
+                desc.outputHeight = targetH;
+                desc.colorTextureFormat = format;
+                desc.outputTextureFormat = MTLPixelFormatBGRA8Unorm;
+                desc.colorProcessingMode =
+                    MTLFXSpatialScalerColorProcessingModePerceptual;
+                id<MTLFXSpatialScaler> scaler =
+                    [desc newSpatialScalerWithDevice:device];
+                if (scaler == nil)
+                    return source;
+                MTLTextureDescriptor* outDesc = [MTLTextureDescriptor
+                    texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                 width:targetW
+                                                height:targetH
+                                             mipmapped:NO];
+                outDesc.storageMode = MTLStorageModePrivate;
+                outDesc.usage = MTLTextureUsageShaderRead |
+                    MTLTextureUsageRenderTarget | scaler.outputTextureUsage;
+                id<MTLTexture> outTex =
+                    [device newTextureWithDescriptor:outDesc];
+                if (outTex == nil)
+                    return source;
+                spatialScaler = scaler;
+                spatialOutputTexture = outTex;
+                spatialInputWidth = srcW;
+                spatialInputHeight = srcH;
+                spatialOutputWidth = targetW;
+                spatialOutputHeight = targetH;
+                spatialInputFormat = format;
+            }
+            if ((source.usage & spatialScaler.inputTextureUsage) !=
+                spatialScaler.inputTextureUsage) {
+                return source;
+            }
+            spatialScaler.colorTexture = source;
+            spatialScaler.outputTexture = spatialOutputTexture;
+            spatialScaler.inputContentWidth = srcW;
+            spatialScaler.inputContentHeight = srcH;
+            [spatialScaler encodeToCommandBuffer:buffer];
+            if (const auto scaled = framebufferSampling(targetW, targetH)) {
+                outSampling = *scaled;
+                return spatialOutputTexture;
+            }
+        }
+        return source;
+    }
+#endif
+
     ScanoutFramebuffer framebuffer;
     id<MTLDevice> device;
     id<MTLCommandQueue> commandQueue;
     ScanoutPipelines pipelines;
+#if UML_GPU_HAS_METALFX
+    id<MTLFXSpatialScaler> spatialScaler;
+    id<MTLTexture> spatialOutputTexture;
+    std::uint32_t spatialInputWidth {};
+    std::uint32_t spatialInputHeight {};
+    std::uint32_t spatialOutputWidth {};
+    std::uint32_t spatialOutputHeight {};
+    MTLPixelFormat spatialInputFormat {MTLPixelFormatInvalid};
+#endif
     std::thread tapThread;
     std::atomic_bool tapDirty {};
     std::atomic_int tapInFlight {};

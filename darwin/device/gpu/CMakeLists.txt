@@ -130,6 +130,7 @@ if(UML_TARGET_MACOS)
         "-framework AppKit"
         "-framework CoreVideo"
         "-framework Metal"
+        "-weak_framework MetalFX"
         "-framework MetalKit"
         "-framework QuartzCore")
 else()
@@ -137,6 +138,7 @@ else()
         "-framework Accelerate"
         "-framework CoreVideo"
         "-framework Metal"
+        "-weak_framework MetalFX"
         "-framework MetalKit"
         "-framework QuartzCore"
         "-framework UIKit")
