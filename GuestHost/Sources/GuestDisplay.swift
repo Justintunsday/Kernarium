@@ -409,15 +409,12 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
         super.touchesMoved(touches, with: event)
         let (pointerTouches, fingers) = split(touches, beginning: false)
         for touch in fingers {
-            let coalesced = (event?.coalescedTouches(for: touch) ?? []).map {
-                $0.location(in: self)
-            }
+            // Send the latest UIKit-coalesced point per callback rather than
+            // unpacking 120-240 Hz sub-frame coalescedTouches into bursty
+            // virtio-input reports that stall dragging and Android resampling.
             sendTouchEvents(touchContacts.move(
                 ObjectIdentifier(touch),
-                through: GuestTouchSamples.ordered(
-                    coalesced: coalesced,
-                    current: touch.location(in: self)
-                ),
+                through: [touch.location(in: self)],
                 geometry: touchGeometry()
             ))
         }

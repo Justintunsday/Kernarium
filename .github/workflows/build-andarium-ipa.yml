@@ -32,7 +32,17 @@ jobs:
       - name: Build Andarium iOS Keyboard bridge IME APK
         run: bash tools/andarium-ime/build.sh .build/andarium-ime/AndariumIme.apk
 
+      - name: Restore cached UMLAOT20 artifact
+        id: aot_cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.AOT_DIR }}
+            .build/r33-aot-candidates.json
+          key: umlaot20-${{ hashFiles('tools/aot/**', 'darwin/memory/tlb.hpp', 'darwin/cpu/arm64/aot/**', 'android/lineage-24/metadata/accepted-release.env') }}-${{ inputs.readonly_app_units }}
+
       - name: Prepare a Zstandard-capable EROFS reader
+        if: steps.aot_cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y erofs-utils
@@ -55,9 +65,11 @@ jobs:
           echo "FSCK_EROFS=$fsck" >> "$GITHUB_ENV"
 
       - name: Install the accepted Android release
+        if: steps.aot_cache.outputs.cache-hit != 'true'
         run: sh Andarium/scripts/install-ci-release.sh
 
       - name: Build and verify UMLAOT20
+        if: steps.aot_cache.outputs.cache-hit != 'true'
         env:
           READONLY_APP_UNITS: ${{ inputs.readonly_app_units }}
         run: |
@@ -72,6 +84,7 @@ jobs:
           test "$(head -c 8 "$AOT_DIR/blob.bin")" = UMLAOT20
 
       - name: Inventory uncovered read-only AOT candidates in r33
+        if: steps.aot_cache.outputs.cache-hit != 'true'
         run: |
           python3 tools/aot/list_candidates.py \
             --release "$ANDROID_RELEASE" \
@@ -252,12 +265,23 @@ jobs:
           name: Andarium-IME-APK
           path: .build/andarium-ime
 
+      - name: Restore cached iOS Android runtime XCFrameworks
+        id: runtime_cache
+        uses: actions/cache@v4
+        with:
+          path: .build/kernarium-xcframeworks
+          key: ios-runtime-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('darwin/**', 'tools/aot/**', 'dependencies/**', 'scripts/**', 'Kernarium/scripts/package-ios-frameworks.sh', 'CMakeLists.txt', 'CMakePresets.json') }}-${{ inputs.readonly_app_units }}
+
       - name: Package the Android runtime and stage the matching system
         run: |
           python3 tools/aot/release_artifact.py verify --artifact "$AOT_DIR" --release "$ANDROID_RELEASE"
-          cmake --preset kernarium-ios-device-android -DUML_AOT_ARTIFACT="$AOT_DIR"
-          cmake --build --preset kernarium-ios-device-android
-          Kernarium/scripts/package-ios-frameworks.sh --runtimes android
+          if [ "${{ steps.runtime_cache.outputs.cache-hit }}" != "true" ]; then
+            cmake --preset kernarium-ios-device-android -DUML_AOT_ARTIFACT="$AOT_DIR"
+            cmake --build --preset kernarium-ios-device-android
+            Kernarium/scripts/package-ios-frameworks.sh --runtimes android
+          else
+            echo "Using cached .build/kernarium-xcframeworks (skipping CMake build)"
+          fi
           Andarium/scripts/stage-system-image.py --aot-artifact "$AOT_DIR"
           python3 Andarium/scripts/acknowledgements.py --refresh-aot --aot-artifact "$AOT_DIR"
 

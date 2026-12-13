@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import AndariumCore
+import Foundation
 import SwiftUI
 import UIKit
 
@@ -84,6 +85,40 @@ final class AndariumSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         connect(scene)
+        handleOpenURLContexts(options.urlContexts)
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        handleOpenURLContexts(URLContexts)
+    }
+
+    /// Handles `andarium://open?component=<pkg>/<activity>` (and optional
+    /// `label=...`) or `andarium://open?pkg=<pkg>` from iOS Shortcuts / Home
+    /// Screen icons on iOS 26+.
+    private func handleOpenURLContexts(_ contexts: Set<UIOpenURLContext>) {
+        guard let model, let url = contexts.first?.url else { return }
+        guard url.scheme?.lowercased() == "andarium",
+              url.host?.lowercased() == "open",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return }
+        let items = components.queryItems ?? []
+        let label = items.first(where: { $0.name == "label" })?.value
+        if let id = items.first(where: { $0.name == "component" })?.value,
+           model.requestAndroidApp(identifier: id, label: label) {
+            return
+        }
+        if let pkg = items.first(where: { $0.name == "pkg" })?.value, !pkg.isEmpty {
+            if let app = model.androidApps.store.catalog()?.apps.first(where: { $0.component.packageName == pkg }) {
+                model.requestAndroidApp(app.component, label: label ?? app.label)
+                return
+            }
+            Task { @MainActor in
+                _ = await model.refreshAndroidApps(forAnOpen: true)
+                if let app = model.androidApps.store.catalog()?.apps.first(where: { $0.component.packageName == pkg }) {
+                    model.requestAndroidApp(app.component, label: label ?? app.label)
+                }
+            }
+        }
     }
 
     func connect(_ scene: UIWindowScene) {
