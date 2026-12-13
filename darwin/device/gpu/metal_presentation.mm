@@ -733,7 +733,7 @@ struct MetalPresentationState final :
                 if (drawSource && activeSampling) {
                     const bool quarterTurn =
                         activeRotation == DisplayRotation::clockwise90 ||
-                        activeRotation == DisplayRotation::clockwise270;
+                        activeRotation == DisplayRotation::counterclockwise90;
                     const auto targetW = static_cast<std::uint32_t>(
                         std::llround(quarterTurn ? viewport.height : viewport.width));
                     const auto targetH = static_cast<std::uint32_t>(
@@ -1012,8 +1012,8 @@ struct MetalPresentationState final :
                 spatialOutputHeight = targetH;
                 spatialInputFormat = format;
             }
-            if ((source.usage & spatialScaler.inputTextureUsage) !=
-                spatialScaler.inputTextureUsage) {
+            if ((source.usage & spatialScaler.colorTextureUsage) !=
+                spatialScaler.colorTextureUsage) {
                 return source;
             }
             spatialScaler.colorTexture = source;
