@@ -106,6 +106,5 @@ library /system/lib64/libmediandk.so
 library /system/lib64/libGLESv1_CM.so
 library /apex/com.android.i18n/lib64/libicu.so
 library /apex/com.android.i18n/lib64/libicu_jni.so
-library /system/lib64/libc++.so
 
 boot /system/framework/arm64/boot*.oat
