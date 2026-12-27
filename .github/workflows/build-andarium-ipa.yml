@@ -34,6 +34,36 @@ jobs:
         with:
           name: AndariumIme
           path: .build/andarium-ime
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Ensure python3 liblzma >= 5.4 (xz ARM64 BCJ support)
+        run: |
+          lzma_ver() {
+            "$1" -c 'import ctypes, _lzma; lib = ctypes.CDLL(_lzma.__file__); lib.lzma_version_number.restype = ctypes.c_uint32; print(lib.lzma_version_number())' 2>/dev/null || echo 0
+          }
+          cur=$(lzma_ver python3)
+          echo "Current python3 ($(which python3)) liblzma=$cur"
+          if [ "$cur" -lt 50040000 ]; then
+            for cand in /usr/local/bin/python3 /usr/local/bin/python3.14 /usr/local/bin/python3.13 /usr/local/bin/python3.12 /opt/homebrew/bin/python3 /usr/bin/python3; do
+              if [ -x "$cand" ]; then
+                v=$(lzma_ver "$cand")
+                echo "Candidate $cand liblzma=$v"
+                if [ "$v" -ge 50040000 ]; then
+                  echo "$(dirname "$cand")" >> "$GITHUB_PATH"
+                  export PATH="$(dirname "$cand"):$PATH"
+                  break
+                fi
+              fi
+            done
+          fi
+          which python3
+          python3 --version
+          v=$(lzma_ver python3)
+          echo "Selected liblzma=$v"
+          test "$v" -ge 50040000
+
       - name: Prepare Xcode 26 project
         run: |
           xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -1)
@@ -86,9 +116,9 @@ jobs:
           fetch "$UML_KERNEL_ARTIFACT_DIRECTORY_NAME" 83081b118896735d94521fcd9c3237f44669f82da021d7c3137fd4c2e6dfd76a .build/kernel/artifacts
           fetch "$LINEAGE24_ACCEPTED_DIRECTORY_NAME" a257459c84193f7665f8bdc6c71c4d87b4d2f3ba4c509ab223b0c03d62e8fb97 .build/input
           fetch "$LINEAGE24_ACCEPTED_DIRECTORY_NAME-aot" 3068d6843a42ffdd7382a392e45bbe4c590b73b1806be6fddbbb6763b1e0d470 .build/aot-input
-          artifact=$(find .build/aot-input -name artifact.json -print -quit)
+          artifact=$(find "$PWD/.build/aot-input" -name artifact.json -print -quit)
           test -f "$artifact"
-          python3 android/lineage-24/tools/install-release.py --source ".build/input/$LINEAGE24_ACCEPTED_DIRECTORY_NAME" --aot-artifact "$(dirname "$artifact")"
+          python3 android/lineage-24/tools/install-release.py --source "$PWD/.build/input/$LINEAGE24_ACCEPTED_DIRECTORY_NAME" --aot-artifact "$(dirname "$artifact")"
           python3 Andarium/scripts/stage-system-image.py --aot-artifact "$(dirname "$artifact")"
       - name: Package unsigned IPA
         run: |
