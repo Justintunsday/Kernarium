@@ -278,6 +278,21 @@ struct GuestStylusViewTests {
         #expect(rig.fingerEvents.count >= 2 && Set(rig.fingerEvents) == ["0+"], "the finger moved: \(rig.fingerEvents)")
     }
 
+    @Test func aFingerMoveSendsOnlyItsCurrentSampleEvenWhenCoalescedSamplesExist() {
+        let rig = Rig(stylus: false)
+        let finger = PenTouch(.direct, at: Self.at(60))
+        rig.view.touchesBegan([finger], with: nil)
+        let event = PenEvent()
+        event.coalesced = [
+            PenTouch(.direct, at: Self.at(62)),
+            PenTouch(.direct, at: Self.at(64)),
+            PenTouch(.direct, at: Self.at(66)),
+        ]
+        finger.point = Self.at(66)
+        rig.view.touchesMoved([finger], with: event)
+        #expect(rig.fingerEvents == ["0+", "0+"], "\(rig.fingerEvents)")
+    }
+
     // MARK: Cancel
 
     @Test func aCancelledPencilTouchLiftsTheStylusAtOnceWithoutAnyLaterEvent() {

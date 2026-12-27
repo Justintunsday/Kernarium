@@ -284,7 +284,10 @@ final class IosKeyboardBridge {
             )
         case .clipboard(let text):
             // Writing to UIPasteboard.general never shows an iOS permission prompt.
-            UIPasteboard.general.string = text
+            // Run on PasteboardWorker so synchronous pasted XPC cannot stall the main thread.
+            PasteboardWorker.queue.async {
+                UIPasteboard.general.string = text
+            }
         }
     }
 
@@ -413,6 +416,7 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
 
     private let lock = NSCondition()
     private var stopped = false
+    private var eventConnected = false
     private var eventSession: AdbSession?
     private var commandSession: AdbSession?
     private var pendingCommands: [Data] = []
@@ -432,18 +436,19 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
     func start() {
         let reader = Thread { [weak self] in self?.runEventLoop() }
         reader.name = "andarium-ime-events"
-        reader.qualityOfService = .userInteractive
+        reader.qualityOfService = .userInitiated
         reader.start()
 
         let writer = Thread { [weak self] in self?.runCommandLoop() }
         writer.name = "andarium-ime-cmd"
-        writer.qualityOfService = .userInteractive
+        writer.qualityOfService = .userInitiated
         writer.start()
     }
 
     func stop() {
         let sessions: (AdbSession?, AdbSession?) = lock.withLock {
             stopped = true
+            eventConnected = false
             pendingCommands.removeAll()
             lock.broadcast()
             return (eventSession, commandSession)
@@ -460,7 +465,7 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
                 pendingCommands.removeFirst()
             }
             pendingCommands.append(encoded)
-            lock.signal()
+            lock.broadcast()
         }
     }
 
@@ -468,16 +473,40 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
         lock.withLock { stopped }
     }
 
-    private func sleepUntilRetry(_ seconds: TimeInterval) {
+    private func isEventConnected() -> Bool {
+        lock.withLock { eventConnected }
+    }
+
+    private func setEventConnected(_ connected: Bool) {
+        let staleCommand: AdbSession? = lock.withLock {
+            let wasConnected = eventConnected
+            eventConnected = connected
+            lock.broadcast()
+            return (wasConnected && !connected) ? commandSession : nil
+        }
+        staleCommand?.cancel()
+    }
+
+    private func waitForEventConnected() -> Bool {
+        lock.withLock {
+            while !stopped && !eventConnected {
+                lock.wait()
+            }
+            return !stopped
+        }
+    }
+
+    private func sleepUntilRetry(_ seconds: TimeInterval, requireEventConnected: Bool = false) {
         let deadline = Date(timeIntervalSinceNow: seconds)
         lock.withLock {
-            while !stopped && Date() < deadline {
+            while !stopped && (!requireEventConnected || eventConnected) && Date() < deadline {
                 lock.wait(until: deadline)
             }
         }
     }
 
     private func runEventLoop() {
+        var backoff = IosKeyboardRetryBackoff()
         while !isStopped() {
             let session = AdbSession(
                 connector: VsockConnector(),
@@ -497,6 +526,8 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
                     session.watchdog.arm(idle: .seconds(10), overall: .seconds(15))
                     let stream = try connection.open(IosKeyboardProtocol.eventsService)
                     session.watchdog.disarm()
+                    backoff.reset()
+                    self.setEventConnected(true)
                     self.onConnectedChanged(true)
                     var buffer = Data()
                     while !self.isStopped(), let chunk = try stream.read() {
@@ -516,15 +547,17 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
             } catch {
                 // Service may not be bound yet or connection reset; retry quietly.
             }
+            setEventConnected(false)
             onConnectedChanged(false)
             if !isStopped() {
-                sleepUntilRetry(1.2)
+                sleepUntilRetry(backoff.next())
             }
         }
     }
 
     private func runCommandLoop() {
-        while !isStopped() {
+        var backoff = IosKeyboardRetryBackoff()
+        while waitForEventConnected() {
             let session = AdbSession(
                 connector: VsockConnector(),
                 signer: identity.signer,
@@ -543,7 +576,8 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
                     session.watchdog.arm(idle: .seconds(10), overall: .seconds(15))
                     let stream = try connection.open(IosKeyboardProtocol.commandService)
                     session.watchdog.disarm()
-                    while !self.isStopped() {
+                    backoff.reset()
+                    while !self.isStopped() && self.isEventConnected() {
                         let batch = self.dequeueBatch()
                         guard !batch.isEmpty else { continue }
                         for line in batch {
@@ -555,17 +589,21 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
                 // Reconnect cleanly when Android IME binds or restarts.
             }
             if !isStopped() {
-                sleepUntilRetry(1.2)
+                if isEventConnected() {
+                    sleepUntilRetry(backoff.next(), requireEventConnected: true)
+                } else {
+                    backoff.reset()
+                }
             }
         }
     }
 
     private func dequeueBatch() -> [Data] {
         lock.withLock {
-            while !stopped && pendingCommands.isEmpty {
+            while !stopped && eventConnected && pendingCommands.isEmpty {
                 lock.wait()
             }
-            guard !stopped else { return [] }
+            guard !stopped && eventConnected else { return [] }
             let out = pendingCommands
             pendingCommands.removeAll(keepingCapacity: true)
             return out

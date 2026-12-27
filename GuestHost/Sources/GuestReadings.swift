@@ -68,6 +68,15 @@ struct GuestReadings {
     }
 
     private nonisolated static func graphicsRefusalsReading() -> UInt64? {
+        // Read memory_refusals directly from the GPU ledger without triggering
+        // a full process-wide task_threads/thread_info walk in read_statistics.
+        var memory = kernarium_runtime_graphics_memory()
+        memory.struct_size = UInt32(MemoryLayout<kernarium_runtime_graphics_memory>.size)
+        memory.minimum_idle_ms = 0
+        memory.minimum_holder_bytes = UInt64.max
+        if kernarium_runtime_loader_read_graphics_memory(&memory) == 0 {
+            return memory.memory_refusals
+        }
         var reading = kernarium_runtime_statistics()
         reading.struct_size = UInt32(MemoryLayout<kernarium_runtime_statistics>.size)
         guard kernarium_runtime_loader_read_statistics(&reading) == 0 else { return nil }

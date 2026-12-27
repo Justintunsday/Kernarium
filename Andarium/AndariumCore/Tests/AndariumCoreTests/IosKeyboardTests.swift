@@ -83,11 +83,25 @@ struct IosKeyboardTests {
     }
 
     @Test func parsesShellHelpers() {
+        #expect(IosKeyboardProtocol.bundledVersionCode == 2)
         #expect(IosKeyboardProtocol.installedVersionCode(from: "    versionCode=1 minSdk=30 targetSdk=35") == 1)
+        #expect(IosKeyboardProtocol.installedVersionCode(from: "    versionCode=2 minSdk=30 targetSdk=35") == 2)
         #expect(IosKeyboardProtocol.installedVersionCode(from: "") == nil)
         #expect(IosKeyboardProtocol.parseDefaultIme(from: "com.android.inputmethod.latin/.LatinIME\n") == "com.android.inputmethod.latin/.LatinIME")
         #expect(IosKeyboardProtocol.parseDefaultIme(from: "null\n") == nil)
         let picked = IosKeyboardProtocol.pickFallbackIme(from: "com.kernarium.andarium.ime/.AndariumImeService\ncom.android.inputmethod.latin/.LatinIME\n")
         #expect(picked == "com.android.inputmethod.latin/.LatinIME")
+    }
+
+    @Test func retryBackoffDoublesUpToMaximumAndResets() {
+        var backoff = IosKeyboardRetryBackoff(initial: 1.2, maximum: 6.0)
+        #expect(backoff.next() == 1.2)
+        #expect(backoff.next() == 2.4)
+        #expect(backoff.next() == 4.8)
+        #expect(backoff.next() == 6.0)
+        #expect(backoff.next() == 6.0)
+
+        backoff.reset()
+        #expect(backoff.next() == 1.2)
     }
 }

@@ -553,7 +553,7 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
                 GuestDisplayGeometry(pixelSize: fixed, dotsPerInch: UInt32(layout.dotsPerInch)))
             return
         }
-        drawableSize = layout.pixelSize
+        if drawableSize != layout.pixelSize { drawableSize = layout.pixelSize }
         viewDidLayout?(
             self,
             GuestDisplayGeometry(
@@ -601,6 +601,13 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
     }
 
     func applyAccessibility(_ accessibility: GuestDisplayAccessibility?) {
+        if accessibility == appliedAccessibility {
+            guard let accessibility else { return }
+            let mayPost = accessibility.directTouch && accessibility.takesFocus && window != nil
+            if displayElement != nil, !accessibility.directTouch || mayPost == focusWasAllowed {
+                return
+            }
+        }
         let requested = appliedAccessibility.map { (accessibility?.focusRequests ?? 0) > $0.focusRequests } ?? false
         appliedAccessibility = accessibility
         guard let accessibility else {
@@ -709,12 +716,15 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
         for touch in fingers where touch.type == .indirectPointer {
             hardwareInput?.pointerTouchBeganUnrouted()
         }
-        for touch in fingers {
-            sendTouchEvents(touchContacts.begin(
-                ObjectIdentifier(touch),
-                at: touch.location(in: self),
-                geometry: touchGeometry()
-            ))
+        if !fingers.isEmpty {
+            let geometry = touchGeometry()
+            for touch in fingers {
+                sendTouchEvents(touchContacts.begin(
+                    ObjectIdentifier(touch),
+                    at: touch.location(in: self),
+                    geometry: geometry
+                ))
+            }
         }
         forward(pointerTouches, .began, event)
         touchDidBegin?()
@@ -725,18 +735,19 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
         let (stylusTouches, others) = splitStylus(guestTouches(touches, beginning: false), beginning: false)
         for touch in stylusTouches { stylusTouchMoved(touch, event) }
         let (pointerTouches, fingers) = split(others, beginning: false)
-        for touch in fingers {
-            let coalesced = (event?.coalescedTouches(for: touch) ?? []).map {
-                $0.location(in: self)
+        if !fingers.isEmpty {
+            let geometry = touchGeometry()
+            // Send one finger sample per UIKit callback rather than bursting
+            // sub-frame coalesced touches: virtio-input carries no timestamp,
+            // so back-to-back samples multiply guest IRQ/InputReader work and
+            // distort Android's velocity estimation.
+            for touch in fingers {
+                sendTouchEvents(touchContacts.move(
+                    ObjectIdentifier(touch),
+                    through: [touch.location(in: self)],
+                    geometry: geometry
+                ))
             }
-            sendTouchEvents(touchContacts.move(
-                ObjectIdentifier(touch),
-                through: GuestTouchSamples.ordered(
-                    coalesced: coalesced,
-                    current: touch.location(in: self)
-                ),
-                geometry: touchGeometry()
-            ))
         }
         forward(pointerTouches, .moved, event)
     }
@@ -749,12 +760,15 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
             stylusRouting.finish(ObjectIdentifier(touch))
         }
         let (pointerTouches, fingers) = split(others, beginning: false)
-        for touch in fingers {
-            sendTouchEvents(touchContacts.end(
-                ObjectIdentifier(touch),
-                at: touch.location(in: self),
-                geometry: touchGeometry()
-            ))
+        if !fingers.isEmpty {
+            let geometry = touchGeometry()
+            for touch in fingers {
+                sendTouchEvents(touchContacts.end(
+                    ObjectIdentifier(touch),
+                    at: touch.location(in: self),
+                    geometry: geometry
+                ))
+            }
         }
         forward(pointerTouches, .ended, event)
         for touch in touches {

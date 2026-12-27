@@ -56,7 +56,7 @@ public enum IosKeyboardStatus: Equatable, Sendable {
 public enum IosKeyboardProtocol {
     public static let packageName = "com.kernarium.andarium.ime"
     public static let serviceId = "com.kernarium.andarium.ime/.AndariumImeService"
-    public static let bundledVersionCode = 1
+    public static let bundledVersionCode = 2
     public static let eventsService = "localabstract:andarium_ime_events"
     public static let commandService = "localabstract:andarium_ime_cmd"
     public static let fallbackImeId = "com.android.inputmethod.latin/.LatinIME"
@@ -409,5 +409,32 @@ public enum IosKeyboardGeometry {
         let ratio = overlap.height / guestViewFrame.height
         let pixels = (ratio * guestPixelSize.height).rounded()
         return max(0, Int(pixels))
+    }
+}
+
+/// Bounded exponential retry backoff for the iOS keyboard bridge streams so an
+/// unbound or disconnected Android IME does not trigger continuous reconnect
+/// storms while still recovering promptly once available.
+public struct IosKeyboardRetryBackoff: Equatable, Sendable {
+    public let initial: TimeInterval
+    public let maximum: TimeInterval
+    public private(set) var nextDelay: TimeInterval
+
+    public init(initial: TimeInterval = 1.2, maximum: TimeInterval = 6.0) {
+        let clampedInitial = max(0.1, initial)
+        let clampedMaximum = max(clampedInitial, maximum)
+        self.initial = clampedInitial
+        self.maximum = clampedMaximum
+        self.nextDelay = clampedInitial
+    }
+
+    public mutating func next() -> TimeInterval {
+        let delay = nextDelay
+        nextDelay = min(nextDelay * 2, maximum)
+        return delay
+    }
+
+    public mutating func reset() {
+        nextDelay = initial
     }
 }

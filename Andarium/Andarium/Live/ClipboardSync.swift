@@ -305,8 +305,9 @@ final class ClipboardSync: GuestKeyGate, ClipboardPasting {
     var iOSHasAsked: (@MainActor () -> Bool)?
 
     /// How often the pasteboard's change count is looked at while the application is in front. Another application's
-    /// copy raises no notification.
-    static let offerPollMilliseconds = 1_000
+    /// copy raises no notification, while app activation and in-app copies check immediately.
+    static let offerPollMilliseconds = 3_000
+    static let offerPollLeewayMilliseconds = 500
 
     private(set) var host: ClipboardHost!
     private let bridge: Bridge
@@ -507,7 +508,8 @@ final class ClipboardSync: GuestKeyGate, ClipboardPasting {
         guard offerPoll == nil, !stopped else { return }
         let poll = DispatchSource.makeTimerSource(queue: .main)
         let interval = DispatchTimeInterval.milliseconds(Self.offerPollMilliseconds)
-        poll.schedule(deadline: .now() + interval, repeating: interval)
+        let leeway = DispatchTimeInterval.milliseconds(Self.offerPollLeewayMilliseconds)
+        poll.schedule(deadline: .now() + interval, repeating: interval, leeway: leeway)
         poll.setEventHandler { [weak self, weak poll] in
             MainActor.assumeIsolated {
                 guard let self else {

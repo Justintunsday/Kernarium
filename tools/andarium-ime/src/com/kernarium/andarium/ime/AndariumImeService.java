@@ -33,7 +33,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -55,11 +54,13 @@ public final class AndariumImeService extends InputMethodService {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean running = new AtomicBoolean(false);
-    private final LinkedBlockingQueue<String> eventQueue = new LinkedBlockingQueue<>(128);
+    private final Object eventClientLock = new Object();
 
     private volatile LocalServerSocket eventsServer;
     private volatile LocalServerSocket commandServer;
-    private volatile LocalSocket activeEventClient;
+    private LocalSocket activeEventClient;
+    private Thread activeEventWriterThread;
+    private volatile LinkedBlockingQueue<String> activeEventQueue;
     private volatile LocalSocket activeCommandClient;
 
     private Thread eventServerThread;
@@ -250,8 +251,12 @@ public final class AndariumImeService extends InputMethodService {
         if (jsonLine == null) {
             return;
         }
-        while (!eventQueue.offer(jsonLine)) {
-            eventQueue.poll();
+        LinkedBlockingQueue<String> queue = activeEventQueue;
+        if (queue == null) {
+            return;
+        }
+        while (!queue.offer(jsonLine)) {
+            queue.poll();
         }
     }
 
@@ -464,11 +469,22 @@ public final class AndariumImeService extends InputMethodService {
     }
 
     private void stopServers() {
-        closeQuietly(activeEventClient);
+        LocalSocket eventClient;
+        Thread eventWriter;
+        synchronized (eventClientLock) {
+            eventClient = activeEventClient;
+            eventWriter = activeEventWriterThread;
+            activeEventClient = null;
+            activeEventWriterThread = null;
+            activeEventQueue = null;
+        }
+        if (eventWriter != null) {
+            eventWriter.interrupt();
+        }
+        closeQuietly(eventClient);
         closeQuietly(activeCommandClient);
         closeQuietly(eventsServer);
         closeQuietly(commandServer);
-        activeEventClient = null;
         activeCommandClient = null;
         eventsServer = null;
         commandServer = null;
@@ -486,39 +502,79 @@ public final class AndariumImeService extends InputMethodService {
             eventsServer = server;
             while (running.get()) {
                 LocalSocket client = server.accept();
-                closeQuietly(activeEventClient);
-                activeEventClient = client;
-                eventQueue.clear();
-                try (BufferedWriter writer = new BufferedWriter(
-                        new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8))) {
-                    writer.write("{\"type\":\"ready\",\"version\":" + PROTOCOL_VERSION + "}\n");
-                    String currentShow = lastShowPayload;
-                    if (currentShow != null) {
-                        writer.write(currentShow);
-                        writer.write('\n');
+                LinkedBlockingQueue<String> clientQueue = new LinkedBlockingQueue<>(128);
+                Thread writerThread = new Thread(
+                        () -> runEventClient(client, clientQueue),
+                        "andarium-ime-events-writer");
+                writerThread.setDaemon(true);
+                LocalSocket previousClient;
+                Thread previousWriter;
+                synchronized (eventClientLock) {
+                    if (!running.get()) {
+                        closeQuietly(client);
+                        break;
                     }
-                    writer.flush();
-                    while (running.get() && activeEventClient == client) {
-                        String line = eventQueue.poll(1000, TimeUnit.MILLISECONDS);
-                        if (line == null) {
-                            continue;
-                        }
-                        writer.write(line);
-                        writer.write('\n');
-                        writer.flush();
-                    }
-                } catch (IOException | InterruptedException ignored) {
-                } finally {
-                    closeQuietly(client);
-                    if (activeEventClient == client) {
-                        activeEventClient = null;
-                    }
+                    previousClient = activeEventClient;
+                    previousWriter = activeEventWriterThread;
+                    activeEventClient = client;
+                    activeEventWriterThread = writerThread;
+                    activeEventQueue = clientQueue;
                 }
+                if (previousWriter != null) {
+                    previousWriter.interrupt();
+                }
+                closeQuietly(previousClient);
+                writerThread.start();
             }
         } catch (IOException e) {
             if (running.get()) {
                 Log.e(TAG, "event server stopped: " + e.getMessage());
             }
+        }
+    }
+
+    private void runEventClient(LocalSocket client, LinkedBlockingQueue<String> clientQueue) {
+        try (BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8))) {
+            writer.write("{\"type\":\"ready\",\"version\":" + PROTOCOL_VERSION + "}\n");
+            String initialShow = lastShowPayload;
+            if (initialShow != null) {
+                writer.write(initialShow);
+                writer.write('\n');
+            }
+            writer.flush();
+            while (running.get() && isActiveEventClient(client)) {
+                String line = clientQueue.take();
+                if (!running.get() || !isActiveEventClient(client)) {
+                    break;
+                }
+                if (initialShow != null) {
+                    boolean duplicate = initialShow.equals(line);
+                    initialShow = null;
+                    if (duplicate) {
+                        continue;
+                    }
+                }
+                writer.write(line);
+                writer.write('\n');
+                writer.flush();
+            }
+        } catch (IOException | InterruptedException ignored) {
+        } finally {
+            closeQuietly(client);
+            synchronized (eventClientLock) {
+                if (activeEventClient == client) {
+                    activeEventClient = null;
+                    activeEventWriterThread = null;
+                    activeEventQueue = null;
+                }
+            }
+        }
+    }
+
+    private boolean isActiveEventClient(LocalSocket client) {
+        synchronized (eventClientLock) {
+            return activeEventClient == client;
         }
     }
 
