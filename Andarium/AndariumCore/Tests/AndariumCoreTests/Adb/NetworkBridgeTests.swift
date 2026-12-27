@@ -213,7 +213,7 @@ final class Computer: @unchecked Sendable {
 func patternData(_ count: Int, seed: UInt8 = 1) -> Data {
     var data = Data(count: count)
     var state = UInt32(seed) &* 2_654_435_761 &+ 1
-    data.withUnsafeMutableBytes { buffer in
+    data.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
         for index in 0..<count {
             state = state &* 1_664_525 &+ 1_013_904_223
             buffer[index] = UInt8(truncatingIfNeeded: state >> 24)
