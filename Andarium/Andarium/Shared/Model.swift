@@ -1414,10 +1414,8 @@ final class AppModel {
     var sideKeysIdleDelay = SideKeysOverlay.idleDelay
     /// Settings is open over the session. A sheet has the keys, so the guest
     /// does not hold the keyboard focus meanwhile.
-    var appPickerOpen = false
-    var useAppPickerInsteadOfHome = true
     var overlayBlocksGuest: Bool {
-        sessionSettingsOpen || appPickerOpen || session.textMessage.isOpen || sheet != nil || alert != nil
+        sessionSettingsOpen || session.textMessage.isOpen || sheet != nil || alert != nil
             || legacyInstallQuestion != nil || shareSheetUp || askingToTurnOffHeatLimit
     }
     var sessionSettingsOpen = false {
