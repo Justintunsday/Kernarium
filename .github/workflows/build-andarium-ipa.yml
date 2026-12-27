@@ -17,6 +17,10 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tools/andarium-ime/build.sh .build/andarium-ime/AndariumIme.apk
+      - name: Verify system-image patcher
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          python3 Andarium/scripts/patch-system-image.py selftest-unit
       - uses: actions/upload-artifact@v4
         with:
           name: AndariumIme
@@ -83,6 +87,9 @@ jobs:
           mkdir -p .build/kernarium-xcframeworks
           app="$RUNNER_TEMP/Payload/Andarium.app"
           ditto "$app/andarium-system" .build/andarium-system
+          command -v zstd >/dev/null || brew install zstd
+          python3 Andarium/scripts/patch-system-image.py patch .build/andarium-system
+          python3 Andarium/scripts/patch-system-image.py verify --upstream "$app/andarium-system" --patched .build/andarium-system
           for framework in "$app"/Frameworks/*.framework; do
             name=$(basename "$framework" .framework)
             xcodebuild -create-xcframework -framework "$framework" -output "$PWD/.build/kernarium-xcframeworks/$name.xcframework"
@@ -104,13 +111,14 @@ jobs:
           swift test --package-path "$suite"
       - name: Package unsigned IPA
         run: |
-          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=31 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=32 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           app="$RUNNER_TEMP/DD/Build/Products/Release-iphoneos/Andarium.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 31
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 32
           if /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Info.plist" 2>/dev/null | grep -iw andarium; then exit 1; fi
           cmp .build/andarium-ime/AndariumIme.apk "$app/AndariumIme.apk"
           upstream="$RUNNER_TEMP/Payload/Andarium.app"
-          diff -qr "$upstream/andarium-system" "$app/andarium-system"
+          diff -qr .build/andarium-system "$app/andarium-system"
+          python3 Andarium/scripts/patch-system-image.py verify --upstream "$upstream/andarium-system" --patched "$app/andarium-system"
           for fw in "$upstream"/Frameworks/*.framework; do
             name=$(basename "$fw" .framework)
             cmp "$fw/$name" "$app/Frameworks/$name.framework/$name"
@@ -120,10 +128,10 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.4"
           mkdir -p Payload
           ditto "$app" Payload/Andarium.app
-          zip -q -1 -r -y Andarium-1.4-31-Keyboard.ipa Payload
+          zip -q -1 -r -y Andarium-1.4-32-Keyboard.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Andarium-1.4-31-Keyboard
-          path: Andarium-1.4-31-Keyboard.ipa
+          name: Andarium-1.4-32-Keyboard
+          path: Andarium-1.4-32-Keyboard.ipa
           if-no-files-found: error
           compression-level: 0
