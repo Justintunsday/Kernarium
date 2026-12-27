@@ -24,7 +24,7 @@ jobs:
           if-no-files-found: error
   ipa:
     needs: ime
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
@@ -37,9 +37,8 @@ jobs:
       - name: Select Xcode 27 and check the project
         run: |
           ls /Applications | grep Xcode
-          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1)
-          test -n "$xcode"
-          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          xcodebuild -version | grep -q "^Xcode 27"
+          export DEVELOPER_DIR="$(xcode-select -p)"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun xcprojformatter --update Andarium/Andarium.xcodeproj
