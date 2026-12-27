@@ -101,6 +101,8 @@ final class SessionState {
     var readout = Readout()
     /// The side keys are open. The session owns it because a touch on the
     /// guest's display, which is another view, closes them.
+    var iosKeyboardActive = false
+    var iosKeyboardStatus: IosKeyboardStatus = .off
     var sideKeysOpen = false
     /// How often VoiceOver was asked to go to Android's screen, which the display follows as this rises
     /// (`GuestDisplayAccessibility.focusRequests`).
@@ -1390,6 +1392,10 @@ final class AppModel {
     /// What is kept of the setting across launches; nil where the launch
     /// decided it.
     var pointerAsTouchToKeep: Bool? { pointerAsTouchDecidedByLaunch ? nil : pointerAsTouch }
+    /// Settings' "Use iOS keyboard" (`IosKeyboardPreference`).
+    var iosKeyboard = true
+    var iosKeyboardDecidedByLaunch = false
+    var iosKeyboardToKeep: Bool? { iosKeyboardDecidedByLaunch ? nil : iosKeyboard }
     /// Settings' "Side keys opacity when idle": the closed keys' opacity once
     /// left alone, from the floor (0.2) to 1. Kept for the install
     /// (`SideKeysPreference`).
@@ -1408,6 +1414,12 @@ final class AppModel {
     var sideKeysIdleDelay = SideKeysOverlay.idleDelay
     /// Settings is open over the session. A sheet has the keys, so the guest
     /// does not hold the keyboard focus meanwhile.
+    var appPickerOpen = false
+    var useAppPickerInsteadOfHome = true
+    var overlayBlocksGuest: Bool {
+        sessionSettingsOpen || appPickerOpen || session.textMessage.isOpen || sheet != nil || alert != nil
+            || legacyInstallQuestion != nil || shareSheetUp || askingToTurnOffHeatLimit
+    }
     var sessionSettingsOpen = false {
         didSet {
             if !oldValue, sessionSettingsOpen, refusesSheets { sessionSettingsOpen = false }
@@ -1447,12 +1459,10 @@ final class AppModel {
     }
     /// The guest has the hardware keys unless something is over it that needs
     /// them (Settings, the text message bar, a sheet, an alert, the share
-    /// sheet): the sheet takes the keys, and the guest takes them back when
-    /// it goes. The pointer lock
-    /// goes with them.
+    /// sheet, or the native iOS keyboard bridge): the overlay takes the keys,
+    /// and the guest takes them back when it goes.
     var guestHasKeys: Bool {
-        !sessionSettingsOpen && !session.textMessage.isOpen && sheet == nil && alert == nil
-            && legacyInstallQuestion == nil && !shareSheetUp && !askingToTurnOffHeatLimit
+        !overlayBlocksGuest && !session.iosKeyboardActive
     }
     /// Android's picture is what a person sees and can act on: nothing of the application's own is over it. That
     /// is more than the keys: the busy overlay, the low-space screen and the screen reader's card cover the picture
@@ -3837,6 +3847,12 @@ final class AppModel {
     func setPointerAsTouch(_ on: Bool) {
         pointerAsTouch = on
         driver?.setPointerAsTouch(on)
+    }
+
+    /// Settings' "Use iOS keyboard".
+    func setIosKeyboard(_ on: Bool) {
+        iosKeyboard = on
+        driver?.setIosKeyboard(on)
     }
 
     /// The Haptics switch as the screens show it: the guest's choice, which

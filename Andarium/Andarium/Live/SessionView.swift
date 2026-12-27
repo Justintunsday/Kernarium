@@ -9,10 +9,19 @@ import SwiftUI
 struct SessionView: View {
     @Environment(AppModel.self) private var model
     let mode: StartMode
+    private var runtime: LiveRuntime? { model.driver as? LiveRuntime }
 
     var body: some View {
         @Bindable var model = model
         content
+            // Native iOS keyboard responder bridged to Android's IME.
+            .background {
+                if let runtime {
+                    IosKeyboardOverlay(bridge: runtime.iosKeyboard)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             // The text message bar, over Android and above the keyboard.
             .overlay(alignment: .bottom) { TextMessageBarOverlay() }
             // The cards, the keys and the bar over Android's picture take their own touches also while Android's
@@ -25,10 +34,25 @@ struct SessionView: View {
             // The model knows Settings is open, because the guest gives the
             // sheet the keys meanwhile (`GuestLayer`).
             .sessionSettings(isPresented: $model.sessionSettingsOpen, large: false, model: model)
+            .sheet(isPresented: $model.appPickerOpen) {
+                AndroidAppPickerSheet(openDesktop: {
+                    model.appPickerOpen = false
+                    runtime?.press(.home)
+                })
+            }
+            .onAppear {
+                if mode == .normal, model.useAppPickerInsteadOfHome,
+                   model.androidApps.open.pending == nil {
+                    model.appPickerOpen = true
+                }
+            }
             // The screen over the session says why the guest is paused, and a
             // sheet would cover it.
             .onChange(of: model.spacePause != nil) { _, paused in
-                if paused { model.sessionSettingsOpen = false }
+                if paused {
+                    model.sessionSettingsOpen = false
+                    model.appPickerOpen = false
+                }
             }
             .overlay(alignment: .bottomLeading) {
                 if let probe = model.inputProbe { InputProbeReadout(probe: probe) }
@@ -94,7 +118,14 @@ struct SessionView: View {
             volumeUp: { runtime?.press(.volumeUp) },
             volumeDown: { runtime?.press(.volumeDown) },
             back: { runtime?.press(.back) },
-            home: { runtime?.press(.home) },
+            home: {
+                if case .running(.normal) = model.phase, model.useAppPickerInsteadOfHome {
+                    model.session.sideKeysOpen = false
+                    model.appPickerOpen = true
+                } else {
+                    runtime?.press(.home)
+                }
+            },
             settings: { model.sessionSettingsOpen = true },
             overview: { runtime?.press(.overview) },
             androidPlays: { runtime?.androidPlays ?? false }
