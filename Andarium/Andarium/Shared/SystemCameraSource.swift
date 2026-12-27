@@ -12,7 +12,9 @@ extension IPadAppHost {
     /// hardware's name says (`IPadAppHost.init(isiOSAppOnMac:visionAnswer:machine:)`).
     nonisolated static var system: IPadAppHost {
         var tiles = false
+        #if compiler(>=6.4)
         if #available(iOS 27.0, *) { tiles = true }
+        #endif
         return IPadAppHost(
             isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac, visionAnswer: GuestApplicationHost.systemVisionAnswer,
             machine: GuestApplicationHost.hardwareMachine(), hasAppTilesInShortcuts: tiles)
@@ -88,9 +90,11 @@ struct SystemCameraSource: CameraAccessSource {
             .builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera,
             .builtInDualCamera, .builtInDualWideCamera, .builtInTripleCamera,
         ]
+        #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             types += [.builtInOuterUltraWideCamera, .builtInInnerUltraWideCamera]
         }
+        #endif
         return !AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .front)
             .devices.isEmpty
     }

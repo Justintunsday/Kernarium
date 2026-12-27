@@ -50,9 +50,11 @@ final class ScreenSceneReader {
         if !(isPhone && insets.bottom > 0) { insets.top = 0 }
         let safe = fold?.sessionSafeArea ?? window.inset(by: insets)
         var occlusions = [CGRect]()
+        #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             occlusions = view.reservedRegions(kind: .occlusion).map(\.frame)
         }
+        #endif
         let screenBounds = scene.screen.bounds.size
         let sceneBounds = scene.effectiveGeometry.coordinateSpace.bounds.size
         let fills = abs(sceneBounds.width - screenBounds.width) < 0.5 && abs(sceneBounds.height - screenBounds.height) < 0.5
