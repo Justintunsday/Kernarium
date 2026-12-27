@@ -51,5 +51,8 @@ extension GamepadGuideButtonNotice {
         #if compiler(>=6.4)
         guard #available(iOS 27.0, *) else { return nil }
         return GamepadGuideButtonNotice(settings: SystemGuideButtonSettings(), defaults: defaults, scope: scope)
+        #else
+        return nil
+        #endif
     }
 }

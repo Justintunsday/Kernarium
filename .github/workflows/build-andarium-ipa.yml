@@ -24,7 +24,7 @@ jobs:
           if-no-files-found: error
   ipa:
     needs: ime
-    runs-on: xcode-27
+    runs-on: macos-15-intel
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
@@ -34,43 +34,31 @@ jobs:
         with:
           name: AndariumIme
           path: .build/andarium-ime
-      - name: Select Xcode 27 and check the project
+      - name: Prepare Xcode 26 project
         run: |
-          ls /Applications | grep Xcode
-          xcodebuild -version | grep -q "^Xcode 27"
-          export DEVELOPER_DIR="$(xcode-select -p)"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          xcodebuild -version
-          xcrun xcprojformatter --update Andarium/Andarium.xcodeproj
-          xcodebuild -list -project Andarium/Andarium.xcodeproj
-          swift test --package-path Andarium/AndariumCore --filter IosKeyboard
-      - name: Install verified 1.4 release, AOT and kernel
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -1)
+          test -d "$xcode/Contents/Developer"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          python3 Andarium/scripts/xcode26-project.py
+          plutil -lint Andarium/Andarium.xcodeproj/project.pbxproj
+      - name: Restore verified upstream 1.4 runtime and guest
         run: |
           set -euo pipefail
-          source android/lineage-24/metadata/accepted-release.env
-          source kernel/mainline-6.18/artifacts/accepted-android-4k.env
-          fetch() {
-            local file="$1.tar.gz" digest="$2" dest="$3"
-            mkdir -p "$dest"
-            curl --retry 4 -fLsS "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.4/$file" -o "$RUNNER_TEMP/$file"
-            echo "$digest  $RUNNER_TEMP/$file" | shasum -a 256 -c -
-            tar -xzf "$RUNNER_TEMP/$file" -C "$dest"
-          }
-          fetch "$UML_KERNEL_ARTIFACT_DIRECTORY_NAME" 83081b118896735d94521fcd9c3237f44669f82da021d7c3137fd4c2e6dfd76a .build/kernel/artifacts
-          fetch "$LINEAGE24_ACCEPTED_DIRECTORY_NAME" a257459c84193f7665f8bdc6c71c4d87b4d2f3ba4c509ab223b0c03d62e8fb97 .build/input
-          fetch "$LINEAGE24_ACCEPTED_DIRECTORY_NAME-aot" 3068d6843a42ffdd7382a392e45bbe4c590b73b1806be6fddbbb6763b1e0d470 .build/aot-input
-          artifact=$(find .build/aot-input -name artifact.json -print -quit)
-          test -f "$artifact"
-          python3 android/lineage-24/tools/install-release.py --source ".build/input/$LINEAGE24_ACCEPTED_DIRECTORY_NAME" --aot-artifact "$(dirname "$artifact")"
-      - name: Build iOS dependencies and runtime
-        run: |
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install automake libtool ninja pkgconf
-          xcrun --sdk iphoneos metal -v || xcodebuild -downloadComponent MetalToolchain
-          dependencies/build-ios-network.sh --platform ios --jobs "$(sysctl -n hw.ncpu)"
-          dependencies/build-apple-gpu.sh --platform ios --jobs "$(sysctl -n hw.ncpu)"
-          Kernarium/scripts/package-ios-frameworks.sh --runtimes android
-          Andarium/scripts/stage-system-image.py
+          xcodebuild -version
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 4 https://github.com/imxieyi/Kernarium/releases/download/andarium-1.4/Andarium-1.4-27.ipa -o upstream.ipa
+          echo "ae05d8d8f17a6c5afa3148ec611a6e625a6dd6acea8bfbb55a814d9e16a8dbd5  upstream.ipa" | shasum -a 256 -c -
+          unzip -q upstream.ipa 'Payload/Andarium.app/andarium-system/*' 'Payload/Andarium.app/Frameworks/*'
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p .build/kernarium-xcframeworks
+          app="$RUNNER_TEMP/Payload/Andarium.app"
+          mv "$app/andarium-system" .build/andarium-system
+          for framework in "$app"/Frameworks/*.framework; do
+            name=$(basename "$framework" .framework)
+            xcodebuild -create-xcframework -framework "$framework" -output "$PWD/.build/kernarium-xcframeworks/$name.xcframework"
+          done
+      - name: Keyboard tests
+        run: swift test --package-path Andarium/AndariumCore --filter IosKeyboard
       - name: Package unsigned IPA
         run: |
           xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
