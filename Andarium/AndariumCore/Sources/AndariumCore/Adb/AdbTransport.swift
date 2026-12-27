@@ -125,14 +125,18 @@ public final class DescriptorTransport: AdbTransport, @unchecked Sendable {
     /// wake) unblocks at once without periodic wake-ups.
     private func waitReadable(_ fd: Int32) throws {
         if wakeReader >= 0 {
-            var entries = [
+            var entries = (
                 pollfd(fd: fd, events: Int16(POLLIN), revents: 0),
-                pollfd(fd: wakeReader, events: Int16(POLLIN), revents: 0),
-            ]
+                pollfd(fd: wakeReader, events: Int16(POLLIN), revents: 0)
+            )
             while true {
-                let ready = poll(&entries, 2, -1)
+                let ready = withUnsafeMutablePointer(to: &entries) { pointer in
+                    pointer.withMemoryRebound(to: pollfd.self, capacity: 2) {
+                        poll($0, 2, -1)
+                    }
+                }
                 if ready > 0 {
-                    if entries[1].revents != 0 {
+                    if entries.1.revents != 0 {
                         _ = try currentDescriptor()
                     }
                     return

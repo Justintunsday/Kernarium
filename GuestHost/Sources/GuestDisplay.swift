@@ -737,14 +737,16 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
         let (pointerTouches, fingers) = split(others, beginning: false)
         if !fingers.isEmpty {
             let geometry = touchGeometry()
-            // Send one finger sample per UIKit callback rather than bursting
-            // sub-frame coalesced touches: virtio-input carries no timestamp,
-            // so back-to-back samples multiply guest IRQ/InputReader work and
-            // distort Android's velocity estimation.
             for touch in fingers {
+                let coalesced = (event?.coalescedTouches(for: touch) ?? []).map {
+                    $0.location(in: self)
+                }
                 sendTouchEvents(touchContacts.move(
                     ObjectIdentifier(touch),
-                    through: [touch.location(in: self)],
+                    through: GuestTouchSamples.ordered(
+                        coalesced: coalesced,
+                        current: touch.location(in: self)
+                    ),
                     geometry: geometry
                 ))
             }

@@ -104,9 +104,9 @@ jobs:
           swift test --package-path "$suite"
       - name: Package unsigned IPA
         run: |
-          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=30 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=31 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           app="$RUNNER_TEMP/DD/Build/Products/Release-iphoneos/Andarium.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 30
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 31
           if /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Info.plist" 2>/dev/null | grep -iw andarium; then exit 1; fi
           cmp .build/andarium-ime/AndariumIme.apk "$app/AndariumIme.apk"
           upstream="$RUNNER_TEMP/Payload/Andarium.app"
@@ -120,10 +120,10 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.4"
           mkdir -p Payload
           ditto "$app" Payload/Andarium.app
-          zip -q -1 -r -y Andarium-1.4-30-Keyboard.ipa Payload
+          zip -q -1 -r -y Andarium-1.4-31-Keyboard.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Andarium-1.4-30-Keyboard
-          path: Andarium-1.4-30-Keyboard.ipa
+          name: Andarium-1.4-31-Keyboard
+          path: Andarium-1.4-31-Keyboard.ipa
           if-no-files-found: error
           compression-level: 0

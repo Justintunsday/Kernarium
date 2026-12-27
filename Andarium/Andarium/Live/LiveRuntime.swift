@@ -2716,14 +2716,38 @@ final class LiveRuntime: RuntimeDriver {
 
     // MARK: Statistics
 
+    private struct PairedGraphicsMemory {
+        let reading: GraphicsMemoryReading
+        let minimumIdle: Duration
+        let minimumBytes: UInt64
+        let taken: ContinuousClock.Instant
+    }
+
     private let readings = GuestReadings(queueLabel: "com.imxieyi.andarium.stats")
+    private var pairedGraphicsMemory: PairedGraphicsMemory?
 
     func readStatistics() async -> StatsSample? {
         await readings.readStatistics()
     }
 
     func readGraphicsRefusals() async -> UInt64? {
-        await readings.readGraphicsRefusals()
+        // Share one GPU-memory read with the reclaim check that follows in the
+        // same 2 s poll: avoids both read_statistics's task_threads walk and
+        // locking the GPU ledger twice back-to-back.
+        let minimumIdle = GraphicsReclaim.minimumIdle
+        let minimumBytes = GraphicsReclaim.minimumHolderBytes
+        if let reading = await readings.readGraphicsMemory(
+            minimumIdle: minimumIdle, minimumBytes: minimumBytes)
+        {
+            pairedGraphicsMemory = PairedGraphicsMemory(
+                reading: reading,
+                minimumIdle: minimumIdle,
+                minimumBytes: minimumBytes,
+                taken: .now)
+            return reading.refusals
+        }
+        pairedGraphicsMemory = nil
+        return await readings.readGraphicsRefusals()
     }
 
     func readGuestMemory() async -> GuestMemorySample? {
@@ -2731,7 +2755,16 @@ final class LiveRuntime: RuntimeDriver {
     }
 
     func readGraphicsMemory(minimumIdle: Duration, minimumBytes: UInt64) async -> GraphicsMemoryReading? {
-        await readings.readGraphicsMemory(minimumIdle: minimumIdle, minimumBytes: minimumBytes)
+        if let cached = pairedGraphicsMemory {
+            pairedGraphicsMemory = nil
+            if cached.minimumIdle == minimumIdle,
+                cached.minimumBytes == minimumBytes,
+                cached.taken.duration(to: .now) < .milliseconds(500)
+            {
+                return cached.reading
+            }
+        }
+        return await readings.readGraphicsMemory(minimumIdle: minimumIdle, minimumBytes: minimumBytes)
     }
 
     func reclaimGraphicsMemory(_ reading: GraphicsMemoryReading, using policy: GraphicsReclaim) async
