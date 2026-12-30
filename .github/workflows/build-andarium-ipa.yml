@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Andarium 1.4 with iOS keyboard
+on:
+  push:
+    branches: [upgrade/andarium-1.4]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: andarium-14-host-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash tools/andarium-ime/build.sh .build/andarium-ime/AndariumIme.apk
+      - name: Verify system-image patcher
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          python3 Andarium/scripts/patch-system-image.py selftest-unit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AndariumIme
+          path: .build/andarium-ime/AndariumIme.apk
+          if-no-files-found: error
+  ipa:
+    needs: ime
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: AndariumIme
+          path: .build/andarium-ime
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Ensure python3 liblzma >= 5.4 (xz ARM64 BCJ support)
+        run: |
+          lzma_ver() {
+            "$1" -c 'import ctypes, _lzma; lib = ctypes.CDLL(_lzma.__file__); lib.lzma_version_number.restype = ctypes.c_uint32; print(lib.lzma_version_number())' 2>/dev/null || echo 0
+          }
+          cur=$(lzma_ver python3)
+          echo "Current python3 ($(which python3)) liblzma=$cur"
+          if [ "$cur" -lt 50040000 ]; then
+            for cand in /usr/local/bin/python3 /usr/local/bin/python3.14 /usr/local/bin/python3.13 /usr/local/bin/python3.12 /opt/homebrew/bin/python3 /usr/bin/python3; do
+              if [ -x "$cand" ]; then
+                v=$(lzma_ver "$cand")
+                echo "Candidate $cand liblzma=$v"
+                if [ "$v" -ge 50040000 ]; then
+                  echo "$(dirname "$cand")" >> "$GITHUB_PATH"
+                  export PATH="$(dirname "$cand"):$PATH"
+                  break
+                fi
+              fi
+            done
+          fi
+          which python3
+          python3 --version
+          v=$(lzma_ver python3)
+          echo "Selected liblzma=$v"
+          test "$v" -ge 50040000
+
+      - name: Prepare Xcode 26 project
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -1)
+          test -d "$xcode/Contents/Developer"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          python3 Andarium/scripts/xcode26-project.py
+          plutil -lint Andarium/Andarium.xcodeproj/project.pbxproj
+      - name: Restore verified upstream 1.4 frameworks
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 4 https://github.com/imxieyi/Kernarium/releases/download/andarium-1.4/Andarium-1.4-27.ipa -o upstream.ipa
+          echo "ae05d8d8f17a6c5afa3148ec611a6e625a6dd6acea8bfbb55a814d9e16a8dbd5  upstream.ipa" | shasum -a 256 -c -
+          unzip -q upstream.ipa 'Payload/Andarium.app/Frameworks/*' 'Payload/Andarium.app/andarium-system/*'
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p .build/kernarium-xcframeworks
+          app="$RUNNER_TEMP/Payload/Andarium.app"
+          ditto "$app/andarium-system" .build/andarium-system
+          command -v zstd >/dev/null || brew install zstd
+          python3 Andarium/scripts/patch-system-image.py patch .build/andarium-system
+          python3 Andarium/scripts/patch-system-image.py verify --upstream "$app/andarium-system" --patched .build/andarium-system
+          for framework in "$app"/Frameworks/*.framework; do
+            name=$(basename "$framework" .framework)
+            xcodebuild -create-xcframework -framework "$framework" -output "$PWD/.build/kernarium-xcframeworks/$name.xcframework"
+          done
+      - name: Keyboard tests
+        run: |
+          suite="$RUNNER_TEMP/KeyboardTests"
+          mkdir -p "$suite/Sources/AndariumCore" "$suite/Tests/AndariumCoreTests"
+          cp Andarium/AndariumCore/Sources/AndariumCore/IosKeyboard.swift "$suite/Sources/AndariumCore/"
+          cp Andarium/AndariumCore/Tests/AndariumCoreTests/IosKeyboardTests.swift "$suite/Tests/AndariumCoreTests/"
+          cat > "$suite/Package.swift" <<'SWIFT'
+          // swift-tools-version: 6.0
+          import PackageDescription
+          let package = Package(name: "KeyboardTests", platforms: [.macOS(.v15)], targets: [
+              .target(name: "AndariumCore"),
+              .testTarget(name: "AndariumCoreTests", dependencies: ["AndariumCore"])
+          ])
+          SWIFT
+          swift test --package-path "$suite"
+      - name: Package unsigned IPA
+        run: |
+          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=32 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          app="$RUNNER_TEMP/DD/Build/Products/Release-iphoneos/Andarium.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 32
+          if /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Info.plist" 2>/dev/null | grep -iw andarium; then exit 1; fi
+          cmp .build/andarium-ime/AndariumIme.apk "$app/AndariumIme.apk"
+          upstream="$RUNNER_TEMP/Payload/Andarium.app"
+          diff -qr .build/andarium-system "$app/andarium-system"
+          python3 Andarium/scripts/patch-system-image.py verify --upstream "$upstream/andarium-system" --patched "$app/andarium-system"
+          for fw in "$upstream"/Frameworks/*.framework; do
+            name=$(basename "$fw" .framework)
+            cmp "$fw/$name" "$app/Frameworks/$name.framework/$name"
+          done
+          python3 scripts/check-no-aot-diagnostics.py "$app"
+          python3 scripts/check-privacy-manifests.py "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.4"
+          mkdir -p Payload
+          ditto "$app" Payload/Andarium.app
+          zip -q -1 -r -y Andarium-1.4-32-Keyboard.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Andarium-1.4-32-Keyboard
+          path: Andarium-1.4-32-Keyboard.ipa
+          if-no-files-found: error
+          compression-level: 0

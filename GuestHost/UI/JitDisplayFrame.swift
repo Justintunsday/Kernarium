@@ -19,11 +19,15 @@ final class JitDisplayFrame {
             let target = DisplayLinkTarget(updated: updated)
             let selector = #selector(DisplayLinkTarget.tick(_:))
             let link: CADisplayLink?
+            #if compiler(>=6.4)
             if #available(iOS 27, *) {
                 link = scene.displayLink(target: target, selector: selector)
             } else {
                 link = scene.screen.displayLink(withTarget: target, selector: selector)
             }
+            #else
+                link = scene.screen.displayLink(withTarget: target, selector: selector)
+            #endif
             guard let link else { return nil }
             link.add(to: .main, forMode: .common)
             return { link.invalidate() }

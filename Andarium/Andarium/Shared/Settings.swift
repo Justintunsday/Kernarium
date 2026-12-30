@@ -98,6 +98,7 @@ struct SessionSettingsSheet: View {
                     sideKeys
                     // The thermal session runs in a normal run; Recovery has no HAL.
                     if normalSession { PerformanceSection() }
+                    if normalSession { iosKeyboardSection(session) }
                     if model.host.supportsPointer { pointer }
                     if let probe = model.inputProbe { inputProbe(probe) }
                     if normalSession,
@@ -743,6 +744,37 @@ struct SessionSettingsSheet: View {
         .padding(.trailing, 4)
         .frame(minHeight: 46)
         .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: iOS Keyboard
+
+    private func iosKeyboardSection(_ session: SessionState) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.iosKeyboard }, set: { model.setIosKeyboard($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    rowLabel("Use iOS keyboard", symbol: "keyboard")
+                    if let note = iosKeyboardNote(session.iosKeyboardStatus) {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityIdentifier("iosKeyboard")
+        } footer: {
+            Text("Replaces Android's on-screen keyboard with the iOS keyboard, supporting Chinese Pinyin, Emoji, third-party iOS keyboards, and clipboard sync.")
+        }
+    }
+
+    private func iosKeyboardNote(_ status: IosKeyboardStatus) -> String? {
+        switch status {
+        case .off: return nil
+        case .waitingForBoot: return "Waiting for Android to finish starting"
+        case .installing: return "Setting up Android keyboard bridge…"
+        case .connecting: return "Connecting to Android keyboard bridge…"
+        case .ready: return "Active"
+        case .failed(let message): return "Unavailable: \(message)"
+        }
     }
 
     // MARK: Pointer

@@ -413,7 +413,11 @@ struct SendFeedbackArchiveTests {
         let reader = try #require(try await text(archive.content(of: 0)))
         let outcome = await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return await Result { try await reader.window(reader.windowCount - 1) }
+            do {
+                return Result<SendFeedbackTextWindow, Error>.success(try await reader.window(reader.windowCount - 1))
+            } catch {
+                return .failure(error)
+            }
         }.value
         guard case .failure(let error) = outcome else {
             Issue.record("a cancelled read ran to the end")

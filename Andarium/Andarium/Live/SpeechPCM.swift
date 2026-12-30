@@ -100,6 +100,7 @@ private nonisolated final class SpeechTimePitch {
         unit.rate = Float(rate)
         engine.attach(player)
         engine.attach(unit)
+        #if compiler(>=6.4)
         if #available(iOS 27, macOS 27, *) {
             try engine.connectNode(player, to: unit, format: format)
             try engine.connectNode(unit, to: engine.mainMixerNode, format: format)
@@ -111,6 +112,12 @@ private nonisolated final class SpeechTimePitch {
             try engine.start()
             player.play()
         }
+        #else
+            engine.connect(player, to: unit, format: format)
+            engine.connect(unit, to: engine.mainMixerNode, format: format)
+            try engine.start()
+            player.play()
+        #endif
         latency = Int((unit.latency * format.sampleRate).rounded())
         lookahead = max(2048, Int(Double(latency) * rate) + 1024)
     }

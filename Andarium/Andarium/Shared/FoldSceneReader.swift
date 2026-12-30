@@ -31,6 +31,7 @@ final class FoldSceneReader {
     var reportsHinge: Bool { hinge != nil }
 
     func attach(to view: UIView) {
+        #if compiler(>=6.4)
         guard #available(iOS 27.1, *), interaction == nil, UIDevice.current.userInterfaceIdiom == .phone else {
             return
         }
@@ -39,8 +40,10 @@ final class FoldSceneReader {
         }
         view.addInteraction(interaction)
         self.interaction = interaction
+        #endif
     }
 
+    #if compiler(>=6.4)
     /// Only an update without a hinge (the interaction left the view
     /// hierarchy's display) clears the reading. A status the system adds or
     /// cannot tell (`.unknown`) leaves the last one in place, so that a blip in
@@ -58,11 +61,13 @@ final class FoldSceneReader {
         hinge = next
         hingeDidChange?()
     }
+    #endif
 
     /// The scene root's view as the system reports it now; nil on a display
     /// that does not fold.
     func read(_ view: UIView) -> FoldReading? {
         if let stub { return stub() }
+        #if compiler(>=6.4)
         guard #available(iOS 27.1, *), hinge != nil else { return nil }
         let window = view.bounds
         let safe = window.inset(by: view.safeAreaInsets)
@@ -70,5 +75,8 @@ final class FoldSceneReader {
             .map { FoldReading.Region(frame: $0.frame, isActive: $0.isActive) }
         let occlusions = view.reservedRegions(kind: .occlusion).map(\.frame)
         return FoldReading(window: window, safeArea: safe, hinge: hinge, division: division, occlusions: occlusions)
+        #else
+        return nil
+        #endif
     }
 }

@@ -95,9 +95,13 @@ struct DescriptorTransportTests {
         }
         thread.start()
         Thread.sleep(forTimeInterval: 0.2)
+        let started = ContinuousClock.now
+        reader.shutdown()
         reader.shutdown()
         let ended = outcome.wait(timeout: .now() + 5) == .success
+        let elapsed = started.duration(to: .now)
         #expect(ended)
+        #expect(elapsed < .milliseconds(500), "wake pipe should unblock shutdown promptly, took \(elapsed)")
         #expect(result.value == Data("gone".utf8))
         if !ended {
             // Let the reader go before its descriptor is released.

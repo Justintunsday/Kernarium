@@ -172,7 +172,7 @@ struct ClipboardProtocolTests {
         let bytes = try ClipboardFrame.set(
             epoch: 1, session: 2, id: 3, body: .init(plain: "ab", html: "<i>")).encoded()
         #expect(Array(bytes[44...]) == [2, 0, 0, 0, 0x61, 0x62, 0x3c, 0x69, 0x3e])
-        #expect(Array(bytes[0..<4]) == [40 + 9, 0, 0, 0])
+        #expect(Array(bytes[0..<4]) == [UInt8(40 + 9), 0, 0, 0])
     }
 
     // MARK: Encoding refuses what no end may send

@@ -222,6 +222,9 @@ protocol RuntimeDriver: AnyObject, OldAppsSource, AndroidAppsSource, JitDriver {
     /// Settings' "Use the pointer as touch" changed: the guest has no mouse
     /// while it is on.
     func setPointerAsTouch(_ on: Bool)
+    /// Settings' "Use iOS keyboard" changed: on, Android's on-screen keyboard
+    /// is replaced by the native iOS keyboard via the bridge IME.
+    func setIosKeyboard(_ on: Bool)
     /// The scene's pointer lock was granted or released.
     func pointerLockDidChange(_ locked: Bool)
     /// The scene's geometry changed, which may include its interface
@@ -384,6 +387,7 @@ protocol RuntimeDriver: AnyObject, OldAppsSource, AndroidAppsSource, JitDriver {
 }
 
 extension RuntimeDriver {
+    func setIosKeyboard(_ on: Bool) {}
     /// A driver with no files has no consent to withdraw and nothing to read back.
     func withdrawFaceIDConsent() async throws {}
     func readGuestBack() throws -> Guest? { nil }

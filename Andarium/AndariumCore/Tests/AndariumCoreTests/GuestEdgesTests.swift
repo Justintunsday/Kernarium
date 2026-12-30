@@ -128,7 +128,10 @@ struct GuestEdgesShapeTests {
         let top = try #require(layoutOf(reading).shape.top)
         #expect(top.anchor == .left)
         #expect(top.x == 0)
-        #expect(top.width == 66.33 + 1 + 0.0 + (28.33 + 37 + 1 - 66.33 - 1) || abs(top.width - (29.33 + 37 + 1)) < 0.001)
+        let adjustment: Double = 28.33 + 37 + 1 - 66.33 - 1
+        let reference: Double = 66.33 + 1 + 0.0 + adjustment
+        let nearRounded = abs(top.width - (29.33 + 37 + 1)) < 0.001
+        #expect(top.width == reference || nearRounded)
     }
 
     @Test func theInnerDisplayGetsItsCornersOnly() throws {

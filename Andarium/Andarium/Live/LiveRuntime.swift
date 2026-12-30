@@ -333,6 +333,8 @@ final class LiveRuntime: RuntimeDriver {
                 title: String(localized: "Display rotation unavailable"),
                 message: String(localized: "Close and reopen Andarium to try again."))
         })
+    /// Bridges Android's on-screen text inputs to the native iOS keyboard over ADB.
+    let iosKeyboard = IosKeyboardBridge()
     var normalRun = false
     /// The device body's turn last given to the camera in this run
     /// (`updateCameraRotation`).
@@ -586,6 +588,21 @@ final class LiveRuntime: RuntimeDriver {
         }
         model.hapticsAvailable = hapticsAvailable
         self.keyboardMouse.setPointerAsTouch(model.pointerAsTouch)
+        self.iosKeyboard.activeDidChange = { [weak self] active in
+            self?.model?.session.iosKeyboardActive = active
+        }
+        self.iosKeyboard.statusDidChange = { [weak self] status in
+            self?.model?.session.iosKeyboardStatus = status
+        }
+        self.iosKeyboard.guestDisplayMetrics = { [weak self] in
+            guard let self, let view = self.view, let geometry = self.geometry else { return nil }
+            let frameInWindow = view.convert(view.bounds, to: nil)
+            return (frameInWindow, GuestInputCoordinateSpace.boundedDisplaySize(geometry.pixelSize))
+        }
+        self.iosKeyboard.adbContext = { [weak self] in
+            guard let self, let identity = self.adbIdentity else { return nil }
+            return (identity, self.clock)
+        }
         observeLifecycle()
         observeRotationPolicy()
         observeOverlay()
@@ -1903,6 +1920,7 @@ final class LiveRuntime: RuntimeDriver {
             updateThermal()
             updateGuestRotation()
             updateSpaceWatch()
+            updateIosKeyboard()
             // An update counts as applied once its start has booted, whatever
             // happens to the application after that.
             do {
@@ -2012,6 +2030,7 @@ final class LiveRuntime: RuntimeDriver {
         updateThermal()
         updateGuestRotation()
         updateSpaceWatch()
+        updateIosKeyboard()
         switch model.phase {
         case .running, .booting:
             bootStartedAt = Date()
@@ -2045,6 +2064,7 @@ final class LiveRuntime: RuntimeDriver {
         updateGuestRotation()
         updateSpaceWatch()
         updateThermal()
+        updateIosKeyboard()
         thermalMonitor.stop()
         // A run that has ended holds nothing: the hold goes with the grant.
         runHasHighRefresh = false
@@ -2204,6 +2224,7 @@ final class LiveRuntime: RuntimeDriver {
         updateGameControllers()
         updateLocation()
         updateKeyboardMouse()
+        updateIosKeyboard()
     }
 
     /// Tells the camera the turn of the device body: where the host owns the
@@ -2297,17 +2318,38 @@ final class LiveRuntime: RuntimeDriver {
     private func observeOverlay() {
         guard let model else { return }
         withObservationTracking {
+            _ = model.overlayBlocksGuest
             _ = model.guestHasKeys
             _ = model.guestPictureUncovered
         } onChange: {
             Task { @MainActor in
-                guard self.model != nil else { return }
+                guard let model = self.model else { return }
+                if model.overlayBlocksGuest {
+                    self.iosKeyboard.dismissForOverlay()
+                }
                 self.updateKeyboardMouse()
+                self.updateIosKeyboard()
                 // What a person was asked cannot be seen under the cover: the request is over.
                 if self.model?.guestPictureUncovered == false { self.faceIDLink?.presentationLost() }
                 self.observeOverlay()
             }
         }
+    }
+
+    private func updateIosKeyboard() {
+        let enabled = model?.iosKeyboard ?? false
+        let blocked = model?.overlayBlocksGuest ?? false
+        iosKeyboard.update(
+            enabled: enabled,
+            running: normalRun,
+            booted: reachedBootCompleted && !androidIsGoingDown,
+            foreground: active && !holdsGuestStill,
+            overlayBlocking: blocked
+        )
+    }
+
+    func setIosKeyboard(_ on: Bool) {
+        updateIosKeyboard()
     }
 
     func setPointerAsTouch(_ on: Bool) {
@@ -2674,14 +2716,38 @@ final class LiveRuntime: RuntimeDriver {
 
     // MARK: Statistics
 
+    private struct PairedGraphicsMemory {
+        let reading: GraphicsMemoryReading
+        let minimumIdle: Duration
+        let minimumBytes: UInt64
+        let taken: ContinuousClock.Instant
+    }
+
     private let readings = GuestReadings(queueLabel: "com.imxieyi.andarium.stats")
+    private var pairedGraphicsMemory: PairedGraphicsMemory?
 
     func readStatistics() async -> StatsSample? {
         await readings.readStatistics()
     }
 
     func readGraphicsRefusals() async -> UInt64? {
-        await readings.readGraphicsRefusals()
+        // Share one GPU-memory read with the reclaim check that follows in the
+        // same 2 s poll: avoids both read_statistics's task_threads walk and
+        // locking the GPU ledger twice back-to-back.
+        let minimumIdle = GraphicsReclaim.minimumIdle
+        let minimumBytes = GraphicsReclaim.minimumHolderBytes
+        if let reading = await readings.readGraphicsMemory(
+            minimumIdle: minimumIdle, minimumBytes: minimumBytes)
+        {
+            pairedGraphicsMemory = PairedGraphicsMemory(
+                reading: reading,
+                minimumIdle: minimumIdle,
+                minimumBytes: minimumBytes,
+                taken: .now)
+            return reading.refusals
+        }
+        pairedGraphicsMemory = nil
+        return await readings.readGraphicsRefusals()
     }
 
     func readGuestMemory() async -> GuestMemorySample? {
@@ -2689,7 +2755,16 @@ final class LiveRuntime: RuntimeDriver {
     }
 
     func readGraphicsMemory(minimumIdle: Duration, minimumBytes: UInt64) async -> GraphicsMemoryReading? {
-        await readings.readGraphicsMemory(minimumIdle: minimumIdle, minimumBytes: minimumBytes)
+        if let cached = pairedGraphicsMemory {
+            pairedGraphicsMemory = nil
+            if cached.minimumIdle == minimumIdle,
+                cached.minimumBytes == minimumBytes,
+                cached.taken.duration(to: .now) < .milliseconds(500)
+            {
+                return cached.reading
+            }
+        }
+        return await readings.readGraphicsMemory(minimumIdle: minimumIdle, minimumBytes: minimumBytes)
     }
 
     func reclaimGraphicsMemory(_ reading: GraphicsMemoryReading, using policy: GraphicsReclaim) async

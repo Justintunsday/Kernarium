@@ -28,6 +28,8 @@ public protocol AdbConnector: Sendable {
 public final class DescriptorTransport: AdbTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var descriptor: Int32
+    private let wakeReader: Int32
+    private let wakeWriter: Int32
     private var ended = false
 
     /// Takes ownership of `descriptor`, a connected `SOCK_STREAM` socket.
@@ -37,10 +39,24 @@ public final class DescriptorTransport: AdbTransport, @unchecked Sendable {
         // EPIPE and not raise SIGPIPE.
         var on: Int32 = 1
         _ = setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var pipeEnds: [Int32] = [-1, -1]
+        if pipe(&pipeEnds) == 0 {
+            _ = fcntl(pipeEnds[0], F_SETFD, FD_CLOEXEC)
+            _ = fcntl(pipeEnds[1], F_SETFD, FD_CLOEXEC)
+            _ = fcntl(pipeEnds[1], F_SETFL, fcntl(pipeEnds[1], F_GETFL) | O_NONBLOCK)
+            _ = fcntl(pipeEnds[1], F_SETNOSIGPIPE, 1)
+            wakeReader = pipeEnds[0]
+            wakeWriter = pipeEnds[1]
+        } else {
+            wakeReader = -1
+            wakeWriter = -1
+        }
     }
 
     deinit {
         if descriptor >= 0 { Darwin.close(descriptor) }
+        if wakeReader >= 0 { Darwin.close(wakeReader) }
+        if wakeWriter >= 0 { Darwin.close(wakeWriter) }
     }
 
     public func readExactly(_ count: Int) throws -> Data {
@@ -87,6 +103,10 @@ public final class DescriptorTransport: AdbTransport, @unchecked Sendable {
             guard !ended, descriptor >= 0 else { return }
             ended = true
             _ = Darwin.shutdown(descriptor, SHUT_RDWR)
+            if wakeWriter >= 0 {
+                var byte: UInt8 = 1
+                _ = Darwin.write(wakeWriter, &byte, 1)
+            }
         }
     }
 
@@ -100,11 +120,31 @@ public final class DescriptorTransport: AdbTransport, @unchecked Sendable {
     /// Waits until `fd` can be read or has ended. A `read` that blocks on a
     /// Darwin socket pair can miss the end its peer announces with
     /// `shutdown(SHUT_WR)` when the two happen together, and then sleeps for
-    /// ever; `poll` does not miss it, and a local `shutdown` wakes it too.
-    /// `poll` never wakes for a descriptor closed under it, though, so the
-    /// wait also looks for a `shutdown` once a second: a stray close
-    /// elsewhere in the process cannot hold it past a cancel or a timeout.
+    /// ever; `poll` does not miss it, and a local `shutdown` signals the wake
+    /// pipe so even a descriptor closed under `poll` (or one `shutdown` cannot
+    /// wake) unblocks at once without periodic wake-ups.
     private func waitReadable(_ fd: Int32) throws {
+        if wakeReader >= 0 {
+            var entries = (
+                pollfd(fd: fd, events: Int16(POLLIN), revents: 0),
+                pollfd(fd: wakeReader, events: Int16(POLLIN), revents: 0)
+            )
+            while true {
+                let ready = withUnsafeMutablePointer(to: &entries) { pointer in
+                    pointer.withMemoryRebound(to: pollfd.self, capacity: 2) {
+                        poll($0, 2, -1)
+                    }
+                }
+                if ready > 0 {
+                    if entries.1.revents != 0 {
+                        _ = try currentDescriptor()
+                    }
+                    return
+                }
+                if ready < 0, errno != EINTR { throw Self.translated(errno) }
+                _ = try currentDescriptor()
+            }
+        }
         var entry = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         while true {
             let ready = poll(&entry, 1, 1000)

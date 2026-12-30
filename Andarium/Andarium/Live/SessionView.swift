@@ -9,10 +9,19 @@ import SwiftUI
 struct SessionView: View {
     @Environment(AppModel.self) private var model
     let mode: StartMode
+    private var runtime: LiveRuntime? { model.driver as? LiveRuntime }
 
     var body: some View {
         @Bindable var model = model
         content
+            // Native iOS keyboard responder bridged to Android's IME.
+            .background {
+                if let runtime {
+                    IosKeyboardOverlay(bridge: runtime.iosKeyboard)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             // The text message bar, over Android and above the keyboard.
             .overlay(alignment: .bottom) { TextMessageBarOverlay() }
             // The cards, the keys and the bar over Android's picture take their own touches also while Android's
