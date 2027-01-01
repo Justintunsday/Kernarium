@@ -5,24 +5,35 @@
 public struct ConsoleLineSplitter: Sendable {
     public static let maximumLineBytes = 4096
 
-    private var pending = ""
+    private var pending: [UInt8] = []
     private var discarding = false
 
     public init() {}
 
-    /// Calls the marker parser for each complete line in a chunk. Reading
-    /// scalars treats CR and LF as delimiters even when they form one Character.
+    /// CR and LF are single UTF-8 bytes that cannot occur inside any other
+    /// scalar. Keep only a line spanning chunks in the bounded scratch buffer.
     public mutating func feed(_ text: String, onLine: (String) -> Void) {
-        for scalar in text.unicodeScalars {
-            if scalar == "\n" || scalar == "\r" {
-                if !discarding { onLine(pending) }
-                reset()
-            } else if !discarding {
-                pending.unicodeScalars.append(scalar)
-                if pending.utf8.count > Self.maximumLineBytes {
-                    pending.removeAll(keepingCapacity: true)
-                    discarding = true
+        var chunk = text
+        chunk.withUTF8 { bytes in
+            var start = 0
+            for index in bytes.indices where bytes[index] == 0x0a || bytes[index] == 0x0d {
+                if !discarding, index - start <= Self.maximumLineBytes - pending.count {
+                    if pending.isEmpty {
+                        onLine(String(decoding: bytes[start..<index], as: UTF8.self))
+                    } else {
+                        pending.append(contentsOf: bytes[start..<index])
+                        onLine(String(decoding: pending, as: UTF8.self))
+                    }
                 }
+                reset()
+                start = index + 1
+            }
+            guard !discarding, start < bytes.count else { return }
+            if bytes.count - start <= Self.maximumLineBytes - pending.count {
+                pending.append(contentsOf: bytes[start...])
+            } else {
+                pending.removeAll(keepingCapacity: true)
+                discarding = true
             }
         }
     }

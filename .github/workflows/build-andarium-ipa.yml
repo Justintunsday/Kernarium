@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: Andarium 1.4 with iOS keyboard
+name: Andarium 1.4 P3 · Build 33
 on:
   push:
-    branches: [upgrade/andarium-1.4]
+    branches: [upgrade/andarium-1.4, build/andarium-1.4-p3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -111,9 +111,9 @@ jobs:
           swift test --package-path "$suite"
       - name: Package unsigned IPA
         run: |
-          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=32 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          xcodebuild -project Andarium/Andarium.xcodeproj -scheme Andarium -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DD" APP_BUILD_NUMBER=33 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           app="$RUNNER_TEMP/DD/Build/Products/Release-iphoneos/Andarium.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 32
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 33
           if /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Info.plist" 2>/dev/null | grep -iw andarium; then exit 1; fi
           cmp .build/andarium-ime/AndariumIme.apk "$app/AndariumIme.apk"
           upstream="$RUNNER_TEMP/Payload/Andarium.app"
@@ -128,10 +128,31 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.4"
           mkdir -p Payload
           ditto "$app" Payload/Andarium.app
-          zip -q -1 -r -y Andarium-1.4-32-Keyboard.ipa Payload
-      - uses: actions/upload-artifact@v4
+          zip -q -1 -r -y Andarium-1.4-33-P3.ipa Payload
+      - name: Verify final IPA and record SHA-256
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, plistlib, zipfile
+          path = pathlib.Path('Andarium-1.4-33-P3.ipa')
+          root = 'Payload/Andarium.app/'
+          with zipfile.ZipFile(path) as z:
+              files = z.namelist()
+              assert len(files) == len(set(files))
+              assert all(n.startswith('Payload/') and '..' not in pathlib.PurePosixPath(n).parts for n in files)
+              assert z.testzip() is None
+              meta = plistlib.loads(z.read(root + 'Info.plist'))
+              assert str(meta['CFBundleShortVersionString']) == '1.4' and str(meta['CFBundleVersion']) == '33'
+              assert z.getinfo(root + meta['CFBundleExecutable']).file_size > 0
+              assert z.getinfo(root + 'AndariumIme.apk').file_size > 0
+              assert any(n.startswith(root + 'andarium-system/') and z.getinfo(n).file_size > 0 for n in files)
+              assert root + 'embedded.mobileprovision' not in files
+          with path.open('rb') as f:
+              digest = hashlib.file_digest(f, 'sha256').hexdigest()
+          print('FINAL_IPA', path.name, path.stat().st_size, digest, meta['CFBundleIdentifier'], meta.get('MinimumOSVersion'))
+          PY
+      - name: Upload standalone Andarium IPA
+        uses: actions/upload-artifact@v7
         with:
-          name: Andarium-1.4-32-Keyboard
-          path: Andarium-1.4-32-Keyboard.ipa
+          path: Andarium-1.4-33-P3.ipa
+          archive: false
           if-no-files-found: error
-          compression-level: 0

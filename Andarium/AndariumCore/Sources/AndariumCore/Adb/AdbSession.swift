@@ -25,7 +25,8 @@ public final class AdbWatchdog: @unchecked Sendable {
     private var looks = 0
 
     /// `tick` is the real time between looks at the limits, while a phase with
-    /// a limit is armed. Unarmed, the thread sleeps until `arm`, `attach`,
+    /// a limit is armed and the guest is running. During a pause the thread
+    /// waits for a resume. Unarmed, the thread sleeps until `arm`, `attach`,
     /// `cancel` or `stop` wakes it: a stream that stays open for the whole run
     /// (Android's configuration events) never arms it.
     public init(clock: GuestRunClock, tick: TimeInterval = 0.25) {
@@ -118,6 +119,19 @@ public final class AdbWatchdog: @unchecked Sendable {
         }
     }
 
+    /// Called with the condition locked. Arm, cancel and stop still signal it.
+    /// Observe before rechecking the clock so a racing resume cannot be lost.
+    private func waitForResume(ifStillAt now: Duration) {
+        let remove = clock.observeResume { [weak self] in
+            guard let self else { return }
+            condition.withLock { condition.broadcast() }
+        }
+        defer { remove() }
+        if clock.isPaused, clock.now == now {
+            condition.wait()
+        }
+    }
+
     private func watch() {
         condition.lock()
         defer { condition.unlock() }
@@ -139,6 +153,10 @@ public final class AdbWatchdog: @unchecked Sendable {
                     continue
                 }
                 limited = idleLimit != nil || overallDeadline != nil
+                if limited, clock.isPaused {
+                    waitForResume(ifStillAt: now)
+                    continue
+                }
             }
             if limited {
                 _ = condition.wait(until: Date(timeIntervalSinceNow: tick))

@@ -112,27 +112,71 @@ public struct ConsoleScanner: Sendable {
         swap(&splitter, &lines)
         var found: [Report] = []
         splitter.feed(text) { line in
-            var report = Report()
-            report.milestone = Self.milestone(in: line)
-            let completed = bootCompletedCount
-            noteCompletion(in: line)
-            report.bootCompleted = bootCompletedCount > completed
-            if line.contains(Self.recoveryLine) {
-                recoveryStartedCount += 1
-                report.recoveryStarted = true
-            }
-            if Self.isRecord(line, Self.shutdownRecord) {
-                shutdownStartedCount += 1
-                report.shutdownStarted = true
-            }
-            if Self.isRecord(line, Self.zygoteStartRecord) {
-                zygoteStartedCount += 1
-                report.zygoteStarted = true
-            }
+            guard !line.isEmpty else { return }
+            let report = scanLine(line)
             if !report.isEmpty { found.append(report) }
         }
         swap(&splitter, &lines)
         return found
+    }
+
+    private mutating func scanLine(_ line: String) -> Report {
+        // All markers are ASCII. Preserve Foundation's matching rules
+        // when a line has any non-ASCII text.
+        let ascii = line.utf8.allSatisfy { $0 < 0x80 }
+        func contains(_ marker: String) -> Bool {
+            guard ascii else { return line.contains(marker) }
+            return Self.containsASCII(marker, in: line)
+        }
+        let kernel = line.hasPrefix("Linux version ") || contains("] Linux version ")
+        let boot = contains(Self.bootCompletedLine)
+        let apex = contains(Self.apexCompletedLine)
+        let hasInit = !ascii || contains("init: ")
+        let recovery = hasInit && contains(Self.recoveryLine)
+
+        var report = Report()
+        if boot || apex || recovery {
+            report.milestone = .ready
+        } else if hasInit && contains("init: starting service 'surfaceflinger'") {
+            report.milestone = .screenStarting
+        } else if hasInit && contains("init: init first stage started!") {
+            report.milestone = .androidStarting
+        } else if kernel {
+            report.milestone = .kernelRunning
+        }
+        let completed = bootCompletedCount
+        noteCompletion(kernel: kernel, boot: boot, apex: apex)
+        report.bootCompleted = bootCompletedCount > completed
+        if recovery {
+            recoveryStartedCount += 1
+            report.recoveryStarted = true
+        }
+        if hasInit && Self.isRecord(line, Self.shutdownRecord) {
+            shutdownStartedCount += 1
+            report.shutdownStarted = true
+        }
+        if hasInit && Self.isRecord(line, Self.zygoteStartRecord) {
+            zygoteStartedCount += 1
+            report.zygoteStarted = true
+        }
+        return report
+    }
+
+    /// Search the short fixed markers in an ASCII line without bridging
+    /// to Foundation. The buffer is borrowed only for the duration of the search.
+    private static func containsASCII(_ marker: String, in line: String) -> Bool {
+        return line.utf8.withContiguousStorageIfAvailable { bytes in
+            var pattern = marker
+            return pattern.withUTF8 { needle in
+                guard let first = needle.first else { return false }
+                let limit = bytes.count - needle.count
+                guard limit >= 0 else { return false }
+                for i in 0...limit where bytes[i] == first {
+                    if bytes[i...].starts(with: needle) { return true }
+                }
+                return false
+            }
+        } ?? line.contains(marker)
     }
 
     private struct ConsoleQuote: Sendable {
@@ -189,18 +233,18 @@ public struct ConsoleScanner: Sendable {
 
     /// Counts the completion a line reports. The kernel's banner is a new
     /// boot, which has counted nothing yet.
-    private mutating func noteCompletion(in line: String) {
-        if line.hasPrefix("Linux version ") || line.contains("] Linux version ") {
+    private mutating func noteCompletion(kernel: Bool, boot: Bool, apex: Bool) {
+        if kernel {
             completedByApex = false
             completionCounted = false
-        } else if line.contains(Self.bootCompletedLine) {
+        } else if boot {
             if completedByApex {
                 completedByApex = false
             } else {
                 bootCompletedCount += 1
             }
             completionCounted = true
-        } else if line.contains(Self.apexCompletedLine), !completionCounted {
+        } else if apex, !completionCounted {
             bootCompletedCount += 1
             completionCounted = true
             completedByApex = true
@@ -232,15 +276,6 @@ public struct ConsoleScanner: Sendable {
             prefix = prefix[prefix.index(after: close)...]
         }
         return true
-    }
-
-    static func milestone(in line: String) -> BootMilestone? {
-        if line.contains(bootCompletedLine) || line.contains(apexCompletedLine) { return .ready }
-        if line.contains(recoveryLine) { return .ready }
-        if line.contains("init: starting service 'surfaceflinger'") { return .screenStarting }
-        if line.contains("init: init first stage started!") { return .androidStarting }
-        if line.hasPrefix("Linux version ") || line.contains("] Linux version ") { return .kernelRunning }
-        return nil
     }
 }
 

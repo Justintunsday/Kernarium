@@ -25,6 +25,20 @@ struct ConsoleLineSplitterTests {
         #expect(found == [whole, "Steam ready"])
     }
 
+    @Test func aSplitMultibyteLineMayFillTheLastByteButNotExceedIt() {
+        var lines = ConsoleLineSplitter()
+        let head = String(repeating: "A", count: ConsoleLineSplitter.maximumLineBytes - 4)
+        var found: [String] = []
+        for chunk in [head, "🙂\r", "\n", head, "🙂", "a", "lost\rOK", "\n"] {
+            lines.feed(chunk) { found.append($0) }
+        }
+        #expect(found == [head + "🙂", "", "OK"])
+        lines.feed(head + "🙂x") { found.append($0) }
+        lines.reset()
+        lines.feed("ready\n") { found.append($0) }
+        #expect(found.last == "ready")
+    }
+
     @Test func aRestartDropsTheUnfinishedLine() {
         var lines = ConsoleLineSplitter()
         var found: [String] = []

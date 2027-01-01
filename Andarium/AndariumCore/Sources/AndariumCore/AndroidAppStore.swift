@@ -22,7 +22,14 @@ public struct AndroidAppCatalog: Equatable, Sendable, Codable {
         self.apps = apps
     }
 
-    public func app(withID id: String) -> AndroidApp? { apps.first { $0.id == id } }
+    public func app(withID id: String) -> AndroidApp? {
+        // Split the requested identifier once. Joining every preceding
+        // row's package and activity allocates on the screen's scroll path.
+        guard let slash = id.firstIndex(of: "/") else { return nil }
+        let package = String(id[..<slash])
+        let activity = String(id[id.index(after: slash)...])
+        return apps.first { $0.component.packageName == package && $0.component.activityClass == activity }
+    }
 
     /// An app of this package: its label and its icon stand for the package's
     /// media on the Lock Screen (`NowPlayingPlan`). The first one listed when
@@ -73,6 +80,16 @@ public struct AndroidAppRecord: Equatable, Sendable, Codable, Identifiable {
 public final class AndroidAppStore: @unchecked Sendable {
     public let directory: URL
     private let lock = NSLock()
+    // A scan reads only the icon files and holds scanLock throughout. UI
+    // readers take only lock, including for the lazy in-memory catalog load.
+    // An icon writer takes both, always in this order so a writer waiting
+    // for a scan cannot block readers.
+    private let scanLock = NSLock()
+
+    private func changingIcons<T>(_ change: () throws -> T) rethrows -> T {
+        try scanLock.withLock { try lock.withLock(change) }
+    }
+
     private var loaded = false
     private var catalogCache: AndroidAppCatalog?
     private var recordCache: [String: AndroidAppRecord] = [:]
@@ -134,13 +151,23 @@ public final class AndroidAppStore: @unchecked Sendable {
     /// The apps whose icon the store does not have as listed. An app that
     /// declares no icon (`markNoIcon`) is not missing one.
     public func appsMissingIcons(in list: AndroidAppList) -> [AndroidApp] {
-        lock.withLock { list.apps.filter { iconData(for: $0) == nil && !declaresNoIcon($0) } }
+        scanLock.withLock {
+            let directory = iconDirectory
+            return list.apps.filter { app in
+                let stem = iconStem(for: app)
+                let url = directory.appendingPathComponent(stem + ".png", isDirectory: false)
+                guard iconData(at: url) == nil else { return false }
+                let marker = directory.appendingPathComponent(stem + ".none", isDirectory: false)
+                return !fileManager.fileExists(atPath: marker.path)
+            }
+        }
     }
 
     /// Whether a picture is kept for the app as listed: a look at the file,
     /// not a read of it, for a figure over a whole catalog.
     public func hasIcon(of app: AndroidApp) -> Bool {
-        lock.withLock { fileManager.fileExists(atPath: iconDirectory.appendingPathComponent(iconFileName(for: app)).path) }
+        let url = iconDirectory.appendingPathComponent(iconFileName(for: app), isDirectory: false)
+        return lock.withLock { fileManager.fileExists(atPath: url.path) }
     }
 
     /// Whether Android said the app declares no icon, as listed.
@@ -176,7 +203,7 @@ public final class AndroidAppStore: @unchecked Sendable {
     /// but the time it was taken. With a `generation`, a listing of a refresh
     /// that ended meanwhile is refused (`StaleRefresh`).
     public func apply(_ list: AndroidAppList, at date: Date, generation expected: Int? = nil) throws {
-        try lock.withLock {
+        try changingIcons {
             guard expected == nil || expected == generation else { throw StaleRefresh() }
             loadIfNeeded()
             try prepareDirectories()
@@ -184,7 +211,12 @@ public final class AndroidAppStore: @unchecked Sendable {
             let catalog = AndroidAppCatalog(listedAt: date, digest: list.digest, apps: apps)
             try write(catalog, to: catalogFile)
             catalogCache = catalog
-            let keep = Set(apps.flatMap { [iconFileName(for: $0), noIconFileName(for: $0)] })
+            var keep = Set<String>(minimumCapacity: 2 * apps.count)
+            for app in apps {
+                let stem = iconStem(for: app)
+                keep.insert(stem + ".png")
+                keep.insert(stem + ".none")
+            }
             if let files = try? fileManager.contentsOfDirectory(atPath: iconDirectory.path) {
                 for file in files where !keep.contains(file) {
                     try? fileManager.removeItem(at: iconDirectory.appendingPathComponent(file))
@@ -207,7 +239,7 @@ public final class AndroidAppStore: @unchecked Sendable {
     /// (a refresh that ended meanwhile keeps nothing).
     @discardableResult
     public func setIcon(_ data: Data, for app: AndroidApp, generation expected: Int? = nil) -> Bool {
-        lock.withLock {
+        changingIcons {
             guard expected == nil || expected == generation else { return false }
             guard Self.isWholePNG(data) else { return false }
             guard (try? prepareDirectories()) != nil else { return false }
@@ -221,7 +253,7 @@ public final class AndroidAppStore: @unchecked Sendable {
     /// Keeps that Android said the app declares no icon, so it is not asked for again.
     @discardableResult
     public func markNoIcon(for app: AndroidApp, generation expected: Int? = nil) -> Bool {
-        lock.withLock {
+        changingIcons {
             guard expected == nil || expected == generation else { return false }
             guard (try? prepareDirectories()) != nil else { return false }
             guard (try? Data().write(to: iconDirectory.appendingPathComponent(noIconFileName(for: app)), options: .atomic)) != nil
@@ -261,7 +293,7 @@ public final class AndroidAppStore: @unchecked Sendable {
 
     /// Android was erased or reset: its apps are none. The records stay.
     public func erase() {
-        lock.withLock {
+        changingIcons {
             generation += 1
             loadIfNeeded()
             try? fileManager.removeItem(at: catalogDirectory)
@@ -273,7 +305,7 @@ public final class AndroidAppStore: @unchecked Sendable {
     /// Forgets everything, the records included (for a test, and for the person
     /// who wants the leftovers gone).
     public func eraseRecords() {
-        lock.withLock {
+        changingIcons {
             generation += 1
             loadIfNeeded()
             try? fileManager.removeItem(at: catalogDirectory)
@@ -344,9 +376,10 @@ public final class AndroidAppStore: @unchecked Sendable {
         let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
         let end: [UInt8] = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]
         guard data.count >= 8 + 25 + 12, data.count <= AndroidAppLimits.largestIcon else { return false }
-        let bytes = Array(data)
-        return Array(bytes[0..<8]) == signature && Array(bytes[12..<16]) == Array("IHDR".utf8)
-            && Array(bytes[(bytes.count - 12)...]) == end
+        return data.withUnsafeBytes { bytes in
+            bytes.prefix(8).elementsEqual(signature) && bytes[12..<16].elementsEqual("IHDR".utf8)
+                && bytes.suffix(12).elementsEqual(end)
+        }
     }
 
     private func prepareDirectories() throws {
@@ -379,7 +412,10 @@ public final class AndroidAppStore: @unchecked Sendable {
     /// The picture kept for the app as listed, when it is a whole PNG; a file
     /// that cannot be read, or was cut short, is no picture.
     private func iconData(for app: AndroidApp) -> Data? {
-        let url = iconDirectory.appendingPathComponent(iconFileName(for: app))
+        iconData(at: iconDirectory.appendingPathComponent(iconFileName(for: app), isDirectory: false))
+    }
+
+    private func iconData(at url: URL) -> Data? {
         guard let size = (try? fileManager.attributesOfItem(atPath: url.path))?[.size] as? Int,
               size <= AndroidAppLimits.largestIcon, let data = try? Data(contentsOf: url), Self.isWholePNG(data)
         else { return nil }
@@ -391,13 +427,26 @@ public final class AndroidAppStore: @unchecked Sendable {
     }
 
     func noIconFileName(for app: AndroidApp) -> String {
-        String(iconFileName(for: app).dropLast(".png".count)) + ".none"
+        iconStem(for: app) + ".none"
     }
 
     /// A file name that no app's own text can shape: the hash of the identifier and the tag.
     func iconFileName(for app: AndroidApp) -> String {
+        iconStem(for: app) + ".png"
+    }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
+    private func iconStem(for app: AndroidApp) -> String {
         let digest = SHA256.hash(data: Data("\(app.id)\n\(app.iconTag)".utf8))
-        return digest.map { String(format: "%02x", $0) }.joined() + ".png"
+        let digits = Self.hexDigits
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(64)
+        for byte in digest {
+            bytes.append(digits[Int(byte >> 4)])
+            bytes.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 }
 
@@ -484,6 +533,7 @@ public enum AndroidAppRefresh {
     ) async {
         let list = AndroidAppList(apps: catalog.apps, digest: catalog.digest)
         var missing = store.appsMissingIcons(in: list)
+        guard !Task.isCancelled, store.refreshGeneration == generation else { return }
         progress(catalog, missing.count)
         // `error` and `missing` are asked again at the next refresh. A batch the
         // tool gave no answer to (it ran out of time) is asked again in

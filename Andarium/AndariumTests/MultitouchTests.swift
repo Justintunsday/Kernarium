@@ -65,6 +65,43 @@ struct MultitouchTests {
     }
 
     @Test
+    func aMoveKeepsTheCurrentPointExactlyOnceAfterTheSamples() throws {
+        let geometry = try geometry()
+        let a = CGPoint(x: 80, y: 40)
+        let b = CGPoint(x: 110, y: 50)
+        let c = CGPoint(x: 120, y: 90)
+        var contacts = GuestTouchContacts<Int>()
+        _ = contacts.begin(1, at: a, geometry: geometry)
+        for points in [[], [a], [a, b], [a, b, c], [a, c, c]] {
+            var reference = contacts
+            let ordered = GuestTouchSamples.ordered(coalesced: points, current: c)
+            let expected = reference.move(1, through: ordered, geometry: geometry)
+            let sent = contacts.move(1, coalesced: points, current: c, geometry: geometry)
+            #expect(sent == expected)
+        }
+    }
+
+    @Test
+    func coalescedMovesKeepEveryReportAndTheFinalContactState() throws {
+        let geometry = try geometry()
+        let inside = CGPoint(x: 110, y: 40)
+        let points = [
+            inside, inside, CGPoint(x: 170, y: 20), CGPoint(x: 30, y: 80),
+            CGPoint(x: 60, y: 90), CGPoint(x: CGFloat.nan, y: 80), inside, inside,
+        ]
+        var batch = GuestTouchContacts<Int>()
+        _ = batch.begin(1, at: inside, geometry: geometry)
+        var steps = batch
+        let reports = batch.move(1, through: points, geometry: geometry)
+        let individual = points.flatMap { steps.move(1, through: [$0], geometry: geometry) }
+        #expect(reports == individual)
+        #expect(reports.prefix(2).map(\.event) == Array(
+            repeating: GuestTouchEvent(x: 600, y: 400, pressed: true), count: 2))
+        #expect(reports.map(\.event.pressed) == [true, true, false, true, false, true, true, true])
+        #expect(batch.cancelAll() == steps.cancelAll())
+    }
+
+    @Test
     func viewportCrossingsAndCancellationAffectOnlyTheirContact() throws {
         let geometry = try geometry()
         var contacts = GuestTouchContacts<Int>()

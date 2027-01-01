@@ -590,6 +590,21 @@ often a fast path is taken before assuming its cost is the thing to reduce.
 | Bound the commands a layered compressed texture's zero fill queues | Rejected; not merged. Chunking and waiting between zero-fill batches did not shrink driver staging slabs and left more retained state, failing sequences the unbounded fill passed. Judge a bound against accepted sequences, not only the failure shape it targets. |
 | Skip the pipeline libraries on KosmicKrisp that no draw uses | Rejected; not merged. Leaving out Zink's graphics-pipeline-library precompile and the KosmicKrisp precompile's unused fragment outputs cut the Metal shader cache's index by 4 percent against a 35 percent aim and left the compile waits no better: most cache entries are stage functions that draws do compile, so a cache-size lever must target those variants, not dead libraries. |
 
+## Andarium operation timeouts
+
+An armed ADB watchdog used to poll a clock that could not advance during
+a guest pause. Accepted waiting for the existing resume notification, with
+a second check after registration to cover a concurrent resume. Rearming,
+cancellation and stop still wake the thread.
+
+## Andarium keyboard events
+
+Accepted scanning only newly received bytes and keeping a bounded partial
+line per connection. Recognizing compact editor messages saves the typed
+JSON decode on the common path. Other shapes keep the original decoder.
+Measure a selection immediately after its own stream's clipboard transfer,
+as crossing the readers between those events distorts the tail.
+
 ## Guest timer policy
 
 | Attempt | Disposition and lesson |
@@ -626,6 +641,15 @@ often a fast path is taken before assuming its cost is the thing to reduce.
 | Attempt | Disposition and lesson |
 | --- | --- |
 | Replace direct Python/Cairo window drawing with C++ GPU composition | Accepted. Cache glyphs and scene geometry, animate through shader parameters and publish complete EGL/GBM frames; unchanged progress needs no redraw, and status polling stays separate from animation cadence. |
+
+## Andarium input, boot and app icons
+
+| Attempt | Disposition and lesson |
+| --- | --- |
+| Emit directly into the contact batch | Accepted. Keep every ordered sample, including repeats and viewport crossings. The common single-point case needs no intermediate array. |
+| Split console input at byte boundaries and classify boot lines once | Accepted. Preserve empty records and the byte limit. Short ASCII probes can share the original storage, with Foundation handling other strings. |
+| Use generic UTF-8 subsequence search for each boot marker | Rejected. Repeated searches cost more than the original string operations on representative console chunks. |
+| Serialize full icon scans with writers while allowing individual reads | Accepted. An uncached icon read no longer waits for an entire scan. Keep the same file names, stale-result checks and bounded storage. |
 
 ## Library load
 

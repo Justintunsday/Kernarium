@@ -89,8 +89,10 @@ struct GuestLayer: View {
         }
         // A UI test's launch sees which touches reach the guest's
         // touchscreen.
-        display.contactDidChange = { [model] slot, pressed in
-            model.inputProbe?.record("touch \(slot) \(pressed ? "down" : "up")")
+        if let probe = model.inputProbe {
+            display.contactDidChange = { slot, pressed in
+                probe.record("touch \(slot) \(pressed ? "down" : "up")")
+            }
         }
         // An Apple Pencil is the guest's stylus where the guest has one.
         display.stylus = (model.driver as? LiveRuntime)?.stylus

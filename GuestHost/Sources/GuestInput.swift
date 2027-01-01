@@ -186,15 +186,41 @@ struct GuestTouchContacts<Identifier: Hashable> {
         return events.map { GuestTouchContactEvent(slot: slot, event: $0) }
     }
 
+    /// UIKit may send the current point on its own. Keep this common
+    /// case out of an intermediate one-element array.
     mutating func move(
         _ id: Identifier,
-        through points: [CGPoint],
+        coalesced: [CGPoint],
+        current: CGPoint,
+        geometry: GuestTouchGeometry?
+    ) -> [GuestTouchContactEvent] {
+        if coalesced.isEmpty {
+            return move(id, through: CollectionOfOne(current), geometry: geometry)
+        }
+        return move(
+            id, through: GuestTouchSamples.ordered(coalesced: coalesced, current: current),
+            geometry: geometry
+        )
+    }
+
+    mutating func move(
+        _ id: Identifier,
+        through points: some RandomAccessCollection<CGPoint>,
         geometry: GuestTouchGeometry?
     ) -> [GuestTouchContactEvent] {
         guard var contact = contacts[id] else { return [] }
-        let events = contact.path.move(through: points, geometry: geometry)
+        let slot = contact.slot
+        var events: [GuestTouchContactEvent] = []
+        // A clipped segment can emit zero or more reports. Allocate only on
+        // the first report and put all the samples directly in the final batch.
+        for point in points {
+            contact.path.move(to: point, geometry: geometry) { event in
+                if events.isEmpty { events.reserveCapacity(points.count) }
+                events.append(GuestTouchContactEvent(slot: slot, event: event))
+            }
+        }
         contacts[id] = contact
-        return events.map { GuestTouchContactEvent(slot: contact.slot, event: $0) }
+        return events
     }
 
     /// The lift's own point goes out as a move before the release only when
@@ -411,65 +437,58 @@ struct GuestTouchPath {
         to point: CGPoint,
         geometry: GuestTouchGeometry?
     ) -> [GuestTouchEvent] {
+        var events: [GuestTouchEvent] = []
+        move(to: point, geometry: geometry) { events.append($0) }
+        return events
+    }
+
+    fileprivate mutating func move(
+        to point: CGPoint,
+        geometry: GuestTouchGeometry?,
+        emit: (GuestTouchEvent) -> Void
+    ) {
         guard let previousPoint else {
-            return begin(at: point, geometry: geometry)
+            begin(at: point, geometry: geometry).forEach(emit)
+            return
         }
         self.previousPoint = point
         guard let geometry,
               let start = geometry.drawablePoint(for: previousPoint),
-              let end = geometry.drawablePoint(for: point) else { return [] }
-
-        var events: [GuestTouchEvent] = []
+              let end = geometry.drawablePoint(for: point) else { return }
         let startInside = geometry.contains(start)
         let endInside = geometry.contains(end)
 
         if guestContactActive && !startInside {
-            appendLastRelease(to: &events)
+            emitLastRelease(emit)
         }
 
         if guestContactActive {
             if endInside {
-                append(
-                    geometry.touchEvent(at: end, pressed: true),
-                    to: &events
-                )
+                report(geometry.touchEvent(at: end, pressed: true), emit: emit)
             } else if let segment = geometry.clippedSegment(
                 from: start,
                 to: end
             ) {
-                append(
-                    geometry.touchEvent(at: segment.exit, pressed: false),
-                    to: &events
-                )
+                report(geometry.touchEvent(at: segment.exit, pressed: false), emit: emit)
             } else {
-                appendLastRelease(to: &events)
+                emitLastRelease(emit)
             }
-            return events
+            return
         }
 
         guard let segment = geometry.clippedSegment(from: start, to: end),
               startInside || endInside ||
                 segment.exitParameter > segment.entryParameter else {
-            return events
+            return
         }
-        append(
-            geometry.touchEvent(at: segment.entry, pressed: true),
-            to: &events
-        )
+        report(geometry.touchEvent(at: segment.entry, pressed: true), emit: emit)
         if endInside {
             if segment.entryParameter < 1 {
-                append(
-                    geometry.touchEvent(at: end, pressed: true),
-                    to: &events
-                )
+                report(geometry.touchEvent(at: end, pressed: true), emit: emit)
             }
         } else {
-            append(
-                geometry.touchEvent(at: segment.exit, pressed: false),
-                to: &events
-            )
+            report(geometry.touchEvent(at: segment.exit, pressed: false), emit: emit)
         }
-        return events
     }
 
     mutating func move(
@@ -478,7 +497,7 @@ struct GuestTouchPath {
     ) -> [GuestTouchEvent] {
         var events: [GuestTouchEvent] = []
         for point in points {
-            events.append(contentsOf: move(to: point, geometry: geometry))
+            move(to: point, geometry: geometry) { events.append($0) }
         }
         return events
     }
@@ -488,7 +507,7 @@ struct GuestTouchPath {
         geometry: GuestTouchGeometry?
     ) -> [GuestTouchEvent] {
         var events = move(to: point, geometry: geometry)
-        appendLastRelease(to: &events)
+        emitLastRelease { events.append($0) }
         previousPoint = nil
         return events
     }
@@ -497,7 +516,7 @@ struct GuestTouchPath {
     /// movement.
     mutating func release() -> [GuestTouchEvent] {
         var events: [GuestTouchEvent] = []
-        appendLastRelease(to: &events)
+        emitLastRelease { events.append($0) }
         previousPoint = nil
         return events
     }
@@ -522,21 +541,19 @@ struct GuestTouchPath {
         return events
     }
 
-    private mutating func append(
+    private mutating func report(
         _ event: GuestTouchEvent?,
-        to events: inout [GuestTouchEvent]
+        emit: (GuestTouchEvent) -> Void
     ) {
         guard let event else { return }
-        events.append(event)
+        emit(event)
         guestContactActive = event.pressed
         lastGuestEvent = event.pressed ? event : nil
     }
 
-    private mutating func appendLastRelease(
-        to events: inout [GuestTouchEvent]
-    ) {
+    private mutating func emitLastRelease(_ emit: (GuestTouchEvent) -> Void) {
         guard guestContactActive, let lastGuestEvent else { return }
-        events.append(GuestTouchEvent(
+        emit(GuestTouchEvent(
             x: lastGuestEvent.x,
             y: lastGuestEvent.y,
             pressed: false

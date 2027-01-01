@@ -295,6 +295,76 @@ struct AndroidAppStoreTests {
         #expect(store.appsMissingIcons(in: AndroidAppList(apps: [changed], digest: nil)) == [changed])
     }
 
+    @Test func lookupMatchesTheFirstExactLauncherIdentifier() {
+        let a = app("com.example.a", "First", activity: "com.example.Main$In")
+        let b = app("com.example.b", "Second", activity: "com.example.Main$In")
+        let c = app("com.example.a", "Third", activity: "com.example.Main")
+        let duplicate = app("com.example.a", "Other", activity: "com.example.Main$In")
+        let catalog = AndroidAppCatalog(listedAt: Date(), digest: nil, apps: [a, b, c, duplicate])
+        for id in [a.id, b.id, c.id, a.id + "/", a.id.uppercased(), "", "/", "/com.example.Main", "com.example.a"] {
+            #expect(catalog.app(withID: id) == catalog.apps.first { $0.id == id })
+        }
+    }
+
+    @Test func cachedIconNamesRemainReadableAcrossRefreshes() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AndroidAppStore(directory: directory)
+        let comet = app("com.example.comet", "Comet Hop")
+        let stem = "5b6612b05fefb4f60ecf75e28dbf712f90dfdd4104471e0f0a4fda56f8282c34"
+        #expect(store.iconFileName(for: comet) == stem + ".png")
+        #expect(store.noIconFileName(for: comet) == stem + ".none")
+
+        let list = AndroidAppList(apps: [comet], digest: nil)
+        let icons = directory.appendingPathComponent("Catalog/Icons", isDirectory: true)
+        try FileManager.default.createDirectory(at: icons, withIntermediateDirectories: true)
+        try Data().write(to: icons.appendingPathComponent(stem + ".none"))
+        try store.apply(list, at: Date())
+        #expect(store.declaresNoIcon(of: comet))
+        #expect(store.appsMissingIcons(in: list).isEmpty)
+        let png = wholePNG(mark: 5)
+        try png.write(to: icons.appendingPathComponent(stem + ".png"))
+        try store.apply(list, at: Date())
+        #expect(store.icon(forID: comet.id) == png)
+    }
+
+    @Test func aScanSeesTheSameIconStateThroughoutAConcurrentRefresh() {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AndroidAppStore(directory: directory)
+        let comet = app("com.example.comet", "Comet Hop")
+        // Repeat a single query to observe any write partway through a scan.
+        let repeated = AndroidAppList(apps: Array(repeating: comet, count: 32), digest: nil)
+        let empty = AndroidAppList(apps: [], digest: nil)
+        let png = wholePNG(mark: 2)
+        DispatchQueue.concurrentPerform(iterations: 48) { step in
+            switch step % 6 {
+            case 0, 3:
+                let missing = store.appsMissingIcons(in: repeated)
+                #expect(missing.isEmpty || missing == repeated.apps)
+            case 1: #expect(store.setIcon(png, for: comet))
+            case 2: store.erase()
+            case 4: #expect(store.markNoIcon(for: comet))
+            default:
+                do { try store.apply(empty, at: Date()) } catch { Issue.record(error) }
+            }
+        }
+    }
+
+    @Test func thePNGEnvelopeIsCheckedRelativeToTheSlice() {
+        let picture = wholePNG(17, mark: 3)
+        let packed = Data([0, 1, 2]) + picture + Data([3, 4])
+        let slice = packed.dropFirst(3).dropLast(2)
+        #expect(slice.startIndex != 0)
+        #expect(AndroidAppStore.isWholePNG(slice))
+        for index in Array(0..<8) + Array(12..<16) + Array((picture.count - 12)..<picture.count) {
+            var damaged = slice
+            damaged[damaged.startIndex + index] ^= 1
+            #expect(!AndroidAppStore.isWholePNG(damaged))
+        }
+        #expect(!AndroidAppStore.isWholePNG(slice.prefix(44)))
+    }
+
     @Test func anIconThatIsEmptyEnormousOrNotAWholePNGIsNotKept() throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -375,6 +445,26 @@ struct AndroidAppStoreTests {
         _ = await AndroidAppRefresh.run(tool: tool, store: store)
         #expect(tool.iconAsks.count == 1)
         #expect(store.appsMissingIcons(in: AndroidAppList(apps: apps, digest: nil)).count == 10)
+    }
+
+    @Test func cancellingAnIconBatchKeepsTheListingAndDiscardsTheAnswer() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AndroidAppStore(directory: directory)
+        let apps = (0..<10).map { app("com.example.a\($0)", "A\($0)") }
+        let list = AndroidAppList(apps: apps, digest: "d")
+        let tool = FakeTool(.apps(list))
+        for app in apps { tool.icons[app.id] = .png(wholePNG(mark: 1), hasAlpha: false) }
+        tool.duringIcons = { withUnsafeCurrentTask { $0?.cancel() } }
+        let seen = ProgressLog()
+        let task = Task {
+            await AndroidAppRefresh.run(tool: tool, store: store) { _, left in seen.add([], left, 0) }
+        }
+        _ = await task.value
+        #expect(tool.iconAsks.count == 1)
+        #expect(seen.entries.map(\.left) == [10])
+        #expect(store.catalog()?.apps == apps)
+        #expect(store.appsMissingIcons(in: list) == apps)
     }
 
     @Test func aCancelledRefreshStoresNoListing() async throws {

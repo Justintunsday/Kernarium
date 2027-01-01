@@ -743,10 +743,8 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
                 }
                 sendTouchEvents(touchContacts.move(
                     ObjectIdentifier(touch),
-                    through: GuestTouchSamples.ordered(
-                        coalesced: coalesced,
-                        current: touch.location(in: self)
-                    ),
+                    coalesced: coalesced,
+                    current: touch.location(in: self),
                     geometry: geometry
                 ))
             }
@@ -813,6 +811,7 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
                 }
             }
         }
+        if heldTouchIDs.isEmpty, touches.count == 1 { return touches }
         return touches.filter { !heldTouchIDs.contains(ObjectIdentifier($0)) }
     }
 
@@ -848,7 +847,7 @@ class GuestMetalView: MTKView, UIGestureRecognizerDelegate, UIPointerInteraction
     }
 
     private func forward(_ touches: [UITouch], _ phase: GuestPointerTracker.Phase, _ event: UIEvent?) {
-        guard let hardwareInput else { return }
+        guard !touches.isEmpty, let hardwareInput else { return }
         let mapping = pointerMapping()
         for touch in touches {
             let buttons = HardwareButtons.normalized(uiKitMask: event?.buttonMask.rawValue ?? 0)

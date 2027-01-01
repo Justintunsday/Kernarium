@@ -63,6 +63,95 @@ struct IosKeyboardTests {
         #expect(text.contains("你好"))
     }
 
+    @Test func aStreamKeepsPartialScalarsAndDeliversEachLineInOrder() {
+        var stream = IosKeyboardEventStream()
+        var result: [IosKeyboardEvent] = []
+        let first = #"{"type":"clipboard","text":"你好🙂"}"# + "\r\n"
+        let rest = "\ninvalid\n" + #"{"type":"hide","seq":91}"# + "\n" +
+            #"{"type":"ready","version":2}"# + "\n"
+        let packet = Data(("prefix" + first + rest).utf8)
+        for i in 6..<(6 + first.utf8.count - 1) {
+            stream.feed(packet[i...i]) { result.append($0) }
+        }
+        stream.feed(Data()) { result.append($0) }
+        #expect(result.isEmpty)
+        stream.feed(packet[(6 + first.utf8.count - 1)...]) { result.append($0) }
+        #expect(result == [.clipboard(text: "你好🙂"), .hide(seq: 91), .ready(version: 2)])
+    }
+
+    @Test func aStreamBoundsOnlyTheUnfinishedSuffixOfARead() {
+        var stream = IosKeyboardEventStream()
+        var result: [IosKeyboardEvent] = []
+        let fragment = #"{"type":"#
+        let end = #""hide","seq":81}"# + "\n"
+        let prefix = String(repeating: " ", count: 256 * 1024 - fragment.utf8.count)
+        stream.feed(Data((prefix + fragment).utf8)) { result.append($0) }
+        stream.feed(Data(end.utf8)) { result.append($0) }
+        stream.feed(Data((" " + prefix + fragment).utf8)) { result.append($0) }
+        stream.feed(Data(end.utf8)) { result.append($0) }
+        #expect(result == [.hide(seq: 81)])
+        stream.feed(Data((prefix + fragment + end).utf8)) { result.append($0) }
+        #expect(result == [.hide(seq: 81), .hide(seq: 81)])
+    }
+
+    @Test func compactEventsMatchTheDecoderAtEveryByteBoundary() throws {
+        let lines = [
+            #"{"type":"ready","version":2}"#,
+            #"{"type":"show","seq":3,"inputType":1,"imeOptions":4,"packageName":"com.example","selStart":4,"selEnd":4,"textBefore":"你好 🧪","textAfter":"abc"}"#,
+            #"{"type":"selection","seq":3,"selStart":1,"selEnd":8,"textBefore":"nǐ👨‍👩‍👧‍👦","textAfter":"中文"}"#,
+            #"{"type":"selection","seq":4,"selStart":0,"selEnd":0,"textBefore":"","textAfter":""}"#,
+            #"{"type":"selection","seq":5,"selStart":0,"selEnd":1,"textBefore":"a\"b\u4f60","textAfter":"\t\uD83D\uDE42\\\n"}"#,
+            #"{"type":"hide","seq":4}"#
+        ]
+        for line in lines {
+            let expected = try #require(IosKeyboardEvent.decode(line: Data(line.utf8)))
+            let packet = Data(("abc" + line + "\n").utf8)
+            for split in 3...packet.count {
+                var stream = IosKeyboardEventStream()
+                var events: [IosKeyboardEvent] = []
+                stream.feed(packet[3..<split]) { events.append($0) }
+                if split != packet.count { #expect(events.isEmpty) }
+                stream.feed(packet[split...]) { events.append($0) }
+                #expect(events == [expected])
+            }
+        }
+    }
+
+    @Test func alternateAndMalformedLinesKeepTheDecoderSemantics() {
+        let plain = #"{"type":"selection","seq":3,"selStart":1,"selEnd":2,"textBefore":"abc","textAfter":"def"}"#
+        let cases = [
+            plain.replacingOccurrences(of: "abc", with: #"a\"b\\c\n\uD83D\uDE42"#),
+            plain.replacingOccurrences(of: "abc", with: "a\tb"),
+            plain.replacingOccurrences(of: "abc", with: #"\q"#),
+            plain.replacingOccurrences(of: "def", with: #"\uD800"#),
+            plain.replacingOccurrences(of: "def", with: #"\""#) + "x",
+            String(plain.replacingOccurrences(of: "abc", with: #"a\\b"#).dropLast()) + #","inputType":false}"#,
+            plain.replacingOccurrences(of: ":3,", with: ":03,"),
+            plain.replacingOccurrences(of: ":3,", with: ":2147483647,"),
+            plain.replacingOccurrences(of: ":1,", with: ":-1,"),
+            String(plain.dropLast()) + #","version":false}"#,
+            String(plain.dropLast()) + #","ext":1}"#,
+            #"{"seq":10,"type":"hide"}"#, #"{"type":"selection"}"#,
+            #"{"type":"ready","version":2}x"#, #"{"type":"hide","seq":}"#,
+            plain + "\r", plain
+        ]
+        var stream = IosKeyboardEventStream()
+        var events: [IosKeyboardEvent] = []
+        let expected = cases.compactMap { IosKeyboardEvent.decode(line: Data($0.utf8)) }
+        let packet = Data((cases.joined(separator: "\n") + "\n").utf8)
+        stream.feed(packet) { events.append($0) }
+        #expect(events == expected)
+    }
+
+    @Test func aNewConnectionDoesNotFinishAnOldLine() {
+        var stream = IosKeyboardEventStream()
+        var events: [IosKeyboardEvent] = []
+        stream.feed(Data(#"{"type":"hide","seq":"#.utf8)) { events.append($0) }
+        stream = IosKeyboardEventStream()
+        stream.feed(Data(("1}\n" + #"{"type":"ready","version":2}"# + "\n").utf8)) { events.append($0) }
+        #expect(events == [.ready(version: 2)])
+    }
+
     @Test func computesGuestKeyboardOverlapHeight() {
         let guestFrame = CGRect(x: 0, y: 0, width: 393, height: 852)
         let keyboardFrame = CGRect(x: 0, y: 552, width: 393, height: 300)

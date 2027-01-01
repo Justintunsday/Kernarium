@@ -152,6 +152,63 @@ struct AdbWatchdogTests {
         #expect(settled <= 3)
     }
 
+    @Test func aPausedPhaseStopsTickingAndStillExpiresOnResume() {
+        let source = ManualSource()
+        let clock = GuestRunClock(source: { source.now })
+        let watchdog = AdbWatchdog(clock: clock, tick: 0.01)
+        defer { watchdog.stop() }
+        let transport = CountingTransport()
+        watchdog.attach(transport)
+        watchdog.arm(idle: .seconds(60), overall: .seconds(600))
+        clock.pause()
+        Thread.sleep(forTimeInterval: 0.1)
+        let settled = watchdog.timesLooked
+        source.advance(.seconds(100_000))
+        Thread.sleep(forTimeInterval: 0.2)
+        #expect(watchdog.timesLooked == settled)
+        #expect(watchdog.currentCause == .none)
+        clock.resume()
+        source.advance(.seconds(61))
+        #expect(eventually { watchdog.currentCause == .timedOut && transport.shutdowns == 1 })
+    }
+
+    @Test func rearmingAndCancellingDoNotNeedAClockResume() {
+        let clock = GuestRunClock()
+        clock.pause()
+        let watchdog = AdbWatchdog(clock: clock, tick: 0.01)
+        defer { watchdog.stop() }
+        let transport = CountingTransport()
+        watchdog.attach(transport)
+        watchdog.arm(idle: .seconds(90))
+        Thread.sleep(forTimeInterval: 0.1)
+        watchdog.arm(idle: nil, overall: .zero)
+        #expect(eventually { watchdog.currentCause == .timedOut && transport.shutdowns == 1 })
+
+        let other = AdbWatchdog(clock: clock, tick: 0.01)
+        defer { other.stop() }
+        let target = CountingTransport()
+        other.attach(target)
+        other.arm(idle: .seconds(60))
+        Thread.sleep(forTimeInterval: 0.1)
+        other.cancel()
+        #expect(other.currentCause == .cancelled && target.shutdowns == 1)
+    }
+
+    @Test func stoppingADormantWatchdogReleasesItWhileStillPaused() {
+        let clock = GuestRunClock()
+        clock.pause()
+        weak var released: AdbWatchdog?
+        do {
+            let watchdog = AdbWatchdog(clock: clock, tick: 0.01)
+            released = watchdog
+            watchdog.arm(idle: .seconds(5))
+            Thread.sleep(forTimeInterval: 0.1)
+            watchdog.stop()
+        }
+        #expect(eventually { released == nil })
+        clock.resume()
+    }
+
     @Test func aDisarmedWatchdogGoesBackToSleep() {
         let watchdog = AdbWatchdog(clock: GuestRunClock(), tick: 0.01)
         defer { watchdog.stop() }

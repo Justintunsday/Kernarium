@@ -529,19 +529,9 @@ private nonisolated final class IosKeyboardStreamWorker: @unchecked Sendable {
                     backoff.reset()
                     self.setEventConnected(true)
                     self.onConnectedChanged(true)
-                    var buffer = Data()
+                    var events = IosKeyboardEventStream()
                     while !self.isStopped(), let chunk = try stream.read() {
-                        buffer.append(chunk)
-                        while let newline = buffer.firstIndex(of: 0x0a) {
-                            let line = Data(buffer[buffer.startIndex..<newline])
-                            buffer.removeSubrange(buffer.startIndex...newline)
-                            if let event = IosKeyboardEvent.decode(line: line) {
-                                self.onEvent(event)
-                            }
-                        }
-                        if buffer.count > 256 * 1024 {
-                            buffer.removeAll(keepingCapacity: false)
-                        }
+                        events.feed(chunk, onEvent: self.onEvent)
                     }
                 }
             } catch {

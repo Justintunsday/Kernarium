@@ -288,6 +288,23 @@ struct ConsoleScannerTests {
         #expect(scanner.feed("Linux version 6.18\n") == [.kernelRunning])
     }
 
+    @Test func combinedAndNonASCIILinesKeepIndependentSignalsAndTheirPriority() {
+        var scanner = ConsoleScanner(retainOutput: true)
+        let combined = "Linux version 1 init: starting service 'recovery' processing action (sys.boot_completed=1)"
+        let first = scanner.reports(feeding: combined + "\r\n")
+        #expect(first.map(\.milestone) == [.ready])
+        #expect(first.map(\.recoveryStarted) == [true])
+        // A banner resets the completion count for this boot even on a line
+        // which also advances the screen to the ready milestone.
+        #expect(scanner.bootCompletedCount == 0)
+        let chunk = "[启动] init: starting service 'zygote'... \t\n服务 processing action (sys.boot_completed=1)\n"
+        let reports = scanner.reports(feeding: Data(chunk.utf8))
+        #expect(reports.map(\.zygoteStarted) == [true, false])
+        #expect(reports.map(\.bootCompleted) == [false, true])
+        #expect(scanner.shutdownStartedCount == 0)
+        #expect(scanner.outputTail.hasPrefix(combined + "\n"))
+    }
+
     @Test func dataIsDecodedAsUTF8() {
         var scanner = ConsoleScanner()
         #expect(scanner.feed(Data("Linux version 6.18\n".utf8)) == [.kernelRunning])

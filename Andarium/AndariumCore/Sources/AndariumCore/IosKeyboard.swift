@@ -337,6 +337,142 @@ public enum IosKeyboardEvent: Equatable, Sendable {
     }
 }
 
+/// Newline-delimited events from one IME connection. Scan each chunk once,
+/// only copying a line if it crosses a read boundary.
+public struct IosKeyboardEventStream: Sendable {
+    private static let maximumPendingBytes = 256 * 1024
+    private var pending = Data()
+    private let selectionDecoder = JSONDecoder()
+
+    public init() {}
+
+    private struct SelectionText: Decodable {
+        let textBefore: String
+        let textAfter: String
+    }
+
+    // Only recognize compact event shapes emitted by AndariumImeService.
+    // Other orders, extra fields and large or signed numbers go through the
+    // original decoder. No byte range survives this read.
+    private func compactEvent(_ bytes: UnsafeRawBufferPointer, line: Data) -> IosKeyboardEvent? {
+        guard bytes.count <= 1024, let base = bytes.baseAddress else { return nil }
+        let escaped = memchr(base, 0x5c, bytes.count) != nil
+        var index = 0
+
+        func consume(_ token: StaticString) -> Bool {
+            token.withUTF8Buffer { literal in
+                guard bytes[index...].starts(with: literal) else { return false }
+                index += literal.count
+                return true
+            }
+        }
+
+        func number() -> Int? {
+            let start = index
+            var value = 0
+            while index < bytes.count, (48...57).contains(bytes[index]) {
+                guard index - start < 9 else { return nil }
+                value = value * 10 + Int(bytes[index] - 48)
+                index += 1
+            }
+            guard index > start, index == start + 1 || bytes[start] != 48 else { return nil }
+            return value
+        }
+
+        func quoted() -> Range<Int>? {
+            let start = index
+            while index < bytes.count {
+                let byte = bytes[index]
+                guard byte >= 0x20 else { return nil }
+                if byte == 0x22 {
+                    index += 1
+                    return start..<(index - 1)
+                }
+                index += byte == 0x5c ? 2 : 1
+            }
+            return nil
+        }
+
+        func string(_ range: Range<Int>) -> String? {
+            String(validating: bytes[range], as: UTF8.self)
+        }
+
+        func finished() -> Bool { consume("}") && index == bytes.count }
+
+        guard consume(#"{"type":""#) else { return nil }
+        if consume(#"hide","seq":"#) {
+            guard let seq = number(), finished() else { return nil }
+            return .hide(seq: seq)
+        }
+        if consume(#"ready","version":"#) {
+            guard let version = number(), finished() else { return nil }
+            return .ready(version: version)
+        }
+        let show = consume(#"show","seq":"#)
+        guard show || consume(#"selection","seq":"#), let seq = number() else { return nil }
+        var editor: (Int, Int, String)?
+        if show {
+            guard !escaped, consume(#","inputType":"#), let inputType = number(),
+                  consume(#","imeOptions":"#), let options = number(),
+                  consume(#","packageName":""#), let name = quoted(), let package = string(name) else { return nil }
+            editor = (inputType, options, package)
+        }
+        guard consume(#","selStart":"#), let start = number(),
+              consume(#","selEnd":"#), let end = number(),
+              consume(#","textBefore":""#), let left = quoted(),
+              consume(#","textAfter":""#), let right = quoted(),
+              finished() else { return nil }
+        if escaped {
+            // The field set, type and numbers above must match exactly. Let
+            // Foundation interpret both strings, including Unicode escapes.
+            guard let text = try? selectionDecoder.decode(SelectionText.self, from: line) else { return nil }
+            return .selection(.init(
+                seq: seq, selStart: start, selEnd: end, textBefore: text.textBefore, textAfter: text.textAfter
+            ))
+        }
+        guard let before = string(left), let after = string(right) else { return nil }
+        if let (inputType, options, package) = editor {
+            return .show(.init(
+                seq: seq, inputType: inputType, imeOptions: options, packageName: package,
+                selStart: start, selEnd: end, textBefore: before, textAfter: after
+            ))
+        }
+        return .selection(.init(seq: seq, selStart: start, selEnd: end, textBefore: before, textAfter: after))
+    }
+
+    public mutating func feed(_ chunk: Data, onEvent: (IosKeyboardEvent) -> Void) {
+        chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard let base = bytes.baseAddress else { return }
+            var start = 0
+            while start < bytes.count, let newline = memchr(base + start, 0x0a, bytes.count - start) {
+                let end = base.distance(to: UnsafeRawPointer(newline))
+                let part = chunk[(chunk.startIndex + start)..<(chunk.startIndex + end)]
+                let event: IosKeyboardEvent?
+                if pending.isEmpty {
+                    let line = UnsafeRawBufferPointer(rebasing: bytes[start..<end])
+                    event = compactEvent(line, line: part) ?? IosKeyboardEvent.decode(line: part)
+                } else {
+                    pending.append(part)
+                    event = pending.withUnsafeBytes { compactEvent($0, line: pending) }
+                        ?? IosKeyboardEvent.decode(line: pending)
+                    pending = Data()
+                }
+                if let event { onEvent(event) }
+                start = end + 1
+            }
+
+            // The original protocol bounds the unfinished suffix only, after
+            // emitting all complete lines in this read.
+            guard start < bytes.count else { return }
+            if bytes.count - start > Self.maximumPendingBytes - pending.count {
+                pending = Data()
+            } else {
+                pending.append(chunk[(chunk.startIndex + start)...])
+            }
+        }
+    }
+}
+
 /// Commands sent from iOS to the Android bridge IME over `localabstract:andarium_ime_cmd`.
 public enum IosKeyboardCommand: Equatable, Sendable {
     case composing(text: String, cursor: Int)
